@@ -1179,6 +1179,7 @@ describe("Test disableClusteringAtLevel: 0", () => {
     };
     mockLeafletInstance = {
       on: jest.fn(),
+      off: jest.fn(),
       getZoom: jest.fn(),
       getBounds: jest.fn(),
       addLayer: jest.fn(),
@@ -2496,12 +2497,74 @@ describe("mapRender hides clustered polygons", () => {
     capturedEvents.zoomend();
     expect(shown.has(layers[0])).toBe(false);
     expect(self.clusters[0].childNodes).toContain(area);
+    // Without the fetched node, the polygon is alone again
+    makeCluster.mockReturnValue({
+      clusters: [],
+      nonClusterNodes: [area],
+      nonClusterLinks: [],
+    });
     await capturedEvents.moveend();
     expect(self.bboxData.nodes).toEqual([]);
     expect(shown.has(layers[0])).toBe(true);
-    // The chart is redrawn without clusters
     expect(self.clusters).toEqual([]);
     expect(updateClusteredPopup).toHaveBeenLastCalledWith(self, []);
+  });
+
+  test("a pending viewport fetch must not undo newer clustering", async () => {
+    let resolveFetch;
+    const fetch = new Promise((resolve) => {
+      resolveFetch = resolve;
+    });
+    const clusters = [{cluster: true, childNodes: [area, point]}];
+    const makeCluster = jest.fn(() => ({
+      clusters,
+      nonClusterNodes: [],
+      nonClusterLinks: [],
+    }));
+    const {self, leaflet, capturedEvents} = renderPolygonMap({
+      zoom: 9,
+      nodes: [area, point],
+      config: {...clustering, loadMoreAtZoomLevel: 9, prepareData: jest.fn()},
+      utils: {makeCluster, getBBoxData: () => fetch, updateClusteredPopup: jest.fn()},
+      leaflet: {getBounds: () => ({})},
+      self: {hasMoreData: true, JSONParam: [], data: {nodes: [area, point], links: []}},
+    });
+    const request = capturedEvents.moveend();
+    leaflet.getZoom.mockReturnValue(5);
+    capturedEvents.zoomend();
+    expect(self.clusters).toEqual(clusters);
+    resolveFetch({nodes: [], links: []});
+    await request;
+    expect(self.clusters).toEqual(clusters);
+  });
+
+  test("rendering again on the same map removes the zoom handler of the previous render", () => {
+    const zoomHandlers = new Set();
+    const makeCluster = jest.fn(() => ({
+      clusters: [{cluster: true, childNodes: [area, point]}],
+      nonClusterNodes: [],
+      nonClusterLinks: [],
+    }));
+    const {self} = renderPolygonMap({
+      zoom: 5,
+      nodes: [area, point],
+      config: clustering,
+      utils: {makeCluster},
+      leaflet: {
+        on: jest.fn(
+          (event, handler) => event === "zoomend" && zoomHandlers.add(handler),
+        ),
+        off: jest.fn((event, handler) => zoomHandlers.delete(handler)),
+        fitBounds: jest.fn(),
+      },
+    });
+    expect(self.clusters).toHaveLength(1);
+    // Clustering is turned off and the data is rendered again on the same map
+    self.config.clustering = false;
+    new NetJSONGraphRender().mapRender({type: "FeatureCollection", features: []}, self);
+    expect(self.clusters).toEqual([]);
+    zoomHandlers.forEach((handler) => handler());
+    expect(self.clusters).toEqual([]);
   });
 
   test("polygons stay visible when the map opens at disableClusteringAtLevel", () => {
