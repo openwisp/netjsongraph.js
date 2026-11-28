@@ -744,7 +744,40 @@ class NetJSONGraphRender {
     }
     self.utils.updateLabelVisibility(self, true);
 
-    self.leaflet.on("zoomend", () => {
+    const clusteringApplies =
+      self.config.clustering && self.config.clusteringThreshold < JSONData.nodes.length;
+    // Draws the data clustered as the current zoom requires, also when the data
+    // is updated after the zoom has changed
+    const redraw = () => {
+      let clusters = [];
+      let data = JSONData;
+      if (
+        clusteringApplies &&
+        self.leaflet.getZoom() < self.config.disableClusteringAtLevel
+      ) {
+        const nodeData = self.utils.makeCluster(self);
+        clusters = nodeData.clusters;
+        data = {
+          ...JSONData,
+          nodes: nodeData.nonClusterNodes,
+          links: nodeData.nonClusterLinks,
+        };
+      }
+      if (typeof self.utils.clearHighlight === "function") {
+        self.utils.clearHighlight.call(self);
+      }
+      self.echarts.setOption(self.utils.generateMapOption(data, self, clusters));
+      updatePolygonOverlays(self, clusters);
+      self.clusters = clusters;
+      if (typeof self.utils.updateClusteredPopup === "function") {
+        self.utils.updateClusteredPopup(self, clusters);
+      }
+    };
+
+    const onZoomEnd = () => {
+      if (clusteringApplies) {
+        redraw();
+      }
       self.utils.updateLabelVisibility(self, true);
       // Zoom in/out buttons disabled only when it is equal to min/max zoomlevel
       // Manually handle zoom control state to ensure correct behavior with float zoom levels
@@ -767,19 +800,9 @@ class NetJSONGraphRender {
           zoomOut.classList.remove("leaflet-disabled");
         }
       }
-    });
-
-    // After the chart is redrawn without clusters, no polygon nor popup may
-    // stay hidden
-    const showUnclustered = () => {
-      updatePolygonOverlays(self);
-      self.clusters = [];
-      if (typeof self.utils.updateClusteredPopup === "function") {
-        self.utils.updateClusteredPopup(self, []);
-      }
     };
 
-    self.leaflet.on("moveend", async () => {
+    const onMoveEnd = async () => {
       const bounds = self.leaflet.getBounds();
       const removeBBoxData = () => {
         const removeNodes = new Set(self.bboxData.nodes);
@@ -792,11 +815,7 @@ class NetJSONGraphRender {
         };
 
         self.data = JSONData;
-        if (typeof self.utils.clearHighlight === "function") {
-          self.utils.clearHighlight.call(self);
-        }
-        self.echarts.setOption(self.utils.generateMapOption(JSONData, self));
-        showUnclustered();
+        redraw();
         self.bboxData.nodes = [];
         self.bboxData.links = [];
       };
@@ -827,23 +846,16 @@ class NetJSONGraphRender {
           nodes: JSONData.nodes.concat(nodes),
           links: JSONData.links.concat(links),
         };
-        if (typeof self.utils.clearHighlight === "function") {
-          self.utils.clearHighlight.call(self);
-        }
-        self.echarts.setOption(self.utils.generateMapOption(JSONData, self));
-        showUnclustered();
         self.data = JSONData;
+        redraw();
       } else if (self.hasMoreData && self.bboxData.nodes.length > 0) {
         removeBBoxData();
       }
-    });
+    };
     // Nothing is clustered unless clustering applies below, not even what an
     // earlier render clustered
     self.clusters = [];
-    if (
-      self.config.clustering &&
-      self.config.clusteringThreshold < JSONData.nodes.length
-    ) {
+    if (clusteringApplies) {
       let {clusters, nonClusterNodes, nonClusterLinks} = self.utils.makeCluster(self);
 
       // Only show clusters if we're below the disableClusteringAtLevel
@@ -888,45 +900,16 @@ class NetJSONGraphRender {
           );
         }
       });
-
-      // Ensure zoom handler consistently applies the same clustering logic
-      self.leaflet.on("zoomend", () => {
-        if (self.leaflet.getZoom() < self.config.disableClusteringAtLevel) {
-          const nodeData = self.utils.makeCluster(self);
-          clusters = nodeData.clusters;
-          nonClusterNodes = nodeData.nonClusterNodes;
-          nonClusterLinks = nodeData.nonClusterLinks;
-          if (typeof self.utils.clearHighlight === "function") {
-            self.utils.clearHighlight.call(self);
-          }
-          self.echarts.setOption(
-            self.utils.generateMapOption(
-              {
-                ...JSONData,
-                nodes: nonClusterNodes,
-                links: nonClusterLinks,
-              },
-              self,
-              clusters,
-            ),
-          );
-          updatePolygonOverlays(self, clusters);
-        } else {
-          // When above the threshold, show all nodes without clustering
-          clusters = [];
-          if (typeof self.utils.clearHighlight === "function") {
-            self.utils.clearHighlight.call(self);
-          }
-          self.echarts.setOption(self.utils.generateMapOption(JSONData, self));
-          updatePolygonOverlays(self);
-        }
-        self.clusters = clusters;
-        if (typeof self.utils.updateClusteredPopup === "function") {
-          self.utils.updateClusteredPopup(self, clusters);
-        }
-        self.utils.updateLabelVisibility(self, true);
-      });
     }
+    // A rerender on the same map replaces the handlers of the previous one,
+    // which would keep drawing the previous data and configuration
+    Object.entries(self.mapHandlers || {}).forEach(([event, handler]) => {
+      self.leaflet.off(event, handler);
+    });
+    self.mapHandlers = {zoomend: onZoomEnd, moveend: onMoveEnd};
+    Object.entries(self.mapHandlers).forEach(([event, handler]) => {
+      self.leaflet.on(event, handler);
+    });
     // A popup kept open from before a data update follows the new clusters
     if (typeof self.utils.updateClusteredPopup === "function") {
       self.utils.updateClusteredPopup(self, self.clusters);
