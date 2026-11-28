@@ -702,9 +702,16 @@ const netjson = geojsonToNetjson(myGeoJSON);
 ```
 
 Point and MultiPoint features always become separate nodes, even when they
-share the exact same coordinates, so each keeps its own id, label and
-properties. LineString and MultiLineString vertices still share a node where
-lines meet.
+share the same coordinates, so each keeps its own label and other
+properties. If the feature has a top-level id, that value overwrites
+`properties.id`. Node ids are always strings: a numeric id `42` becomes
+`"42"`. A Point keeps its id as the node id. Members of a MultiPoint with
+id `mp` become `mp_0`, `mp_1` and so on, but suffixes skip ids already used
+by another feature, so if `mp_0` is taken they become `mp_1`, `mp_2`. A
+Point that repeats an id already used gets a suffix too (`router_1`). The
+feature id stays in `properties.id`, or in `properties.node_id` when
+`properties.id` is missing. LineString and MultiLineString vertices still
+share a node where lines meet.
 
 The output includes a node for each Polygon and MultiPolygon feature, with the
 `_featureType: "Polygon"` and `_featureIndex` properties. These nodes have no
