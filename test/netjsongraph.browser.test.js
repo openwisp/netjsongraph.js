@@ -787,6 +787,74 @@ describe("Chart Rendering Test", () => {
     expect(finalNodeCount).toBeGreaterThan(5);
     expect(initialNodeCount).toBeGreaterThan(0);
   });
+  test("clustering: moves clustered nodes and updates clusters in real time", async () => {
+    await driver.get(urls.clustering);
+
+    await driver.wait(
+      () => driver.executeScript("return Boolean(window.map && window.map.data);"),
+      5000,
+      "Cluster map was not ready",
+    );
+
+    const result = await driver.executeAsyncScript((done) => {
+      const {map} = window;
+      const node = map.nodeLinkIndex["1"];
+
+      const getSeries = () =>
+        map.echarts.getOption().series.find((item) => item.id === "geo-map");
+
+      const waitFor = (predicate, callback) => {
+        const started = Date.now();
+
+        const poll = () => {
+          if (predicate()) {
+            callback(true);
+          } else if (Date.now() - started > 3000) {
+            callback(false);
+          } else {
+            setTimeout(poll, 30);
+          }
+        };
+
+        poll();
+      };
+
+      const initialCluster = getSeries().data.find(
+        (item) => item.cluster && item.childNodes.some((child) => child.id === node.id),
+      );
+
+      if (!initialCluster) {
+        done({initiallyClustered: false});
+        return;
+      }
+
+      map.utils.updateNodeInRealTime("1", {
+        location: {lat: 40, lng: -74},
+      });
+      const locationUpdated = node.location.lat === 40 && node.location.lng === -74;
+
+      waitFor(
+        () => getSeries().data.some((item) => item.node && item.node.id === node.id),
+        (movedToMarker) => {
+          done({
+            initiallyClustered: true,
+            locationUpdated,
+            movedToMarker,
+            originalLocationUpdated:
+              Reflect.get(node, "_origLocation").lat === 40 &&
+              Reflect.get(node, "_origLocation").lng === -74,
+          });
+        },
+      );
+    });
+
+    expect(result).toEqual({
+      initiallyClustered: true,
+      movedToMarker: true,
+      locationUpdated: true,
+      originalLocationUpdated: true,
+    });
+  }, 30000);
 
   test("GeoJSON: polygons are hidden while they belong to a cluster", async () => {
     await driver.get(urls.geoJson);

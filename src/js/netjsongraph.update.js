@@ -11,6 +11,27 @@ import NetJSONGraphUtil from "./netjsongraph.util";
  * - Provides efficient updates without full re-rendering
  */
 class NetJSONGraphUpdate extends NetJSONGraphUtil {
+  rebuildNodeLinkIndex(data = this.data) {
+    const index = {};
+    const nodeIds = new Set();
+
+    (data.nodes || []).forEach((node) => {
+      if (node.id == null) {
+        return;
+      }
+      const id = String(node.id);
+      nodeIds.add(id);
+      index[id] = node;
+    });
+    (data.links || []).forEach((link) => {
+      if (nodeIds.has(String(link.source)) && nodeIds.has(String(link.target))) {
+        index[`${link.source}~${link.target}`] = link;
+      }
+    });
+    this.nodeLinkIndex = index;
+    return index;
+  }
+
   /**
    * @function
    * @name searchElements
@@ -184,6 +205,7 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
    */
   overrideData(JSONData, self) {
     self.data = JSONData;
+    self.utils.rebuildNodeLinkIndex.call(self, self.data);
     if (!self.utils.isNetJSON(self.data)) {
       self.leaflet.geoJSON.removeFrom(self.leaflet);
     }

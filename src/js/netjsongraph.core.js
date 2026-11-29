@@ -154,6 +154,7 @@ class NetJSONGraphCore {
         }
         this.config.prepareData.call(this, JSONData);
         this.data = JSONData;
+        this.utils.rebuildNodeLinkIndex.call(this, this.data);
 
         if (this.config.dealDataByWorker) {
           this.utils.dealDataByWorker.call(
@@ -210,9 +211,11 @@ class NetJSONGraphCore {
         },
       },
     );
-    if (typeof self.utils.moveNodeInRealTime === "function") {
-      self.utils.moveNodeInRealTime = self.utils.moveNodeInRealTime.bind(self);
-    }
+    ["moveNodeInRealTime", "updateNodeInRealTime"].forEach((method) => {
+      if (typeof self.utils[method] === "function") {
+        self.utils[method] = self.utils[method].bind(self);
+      }
+    });
     ["highlightNode", "highlightLink", "clearHighlight"].forEach((method) => {
       if (typeof self.utils[method] === "function") {
         self.utils[method] = self.utils[method].bind(self);
