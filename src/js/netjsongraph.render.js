@@ -744,7 +744,7 @@ class NetJSONGraphRender {
     }
     self.utils.updateLabelVisibility(self, true);
 
-    const clusteringApplies =
+    const clusteringApplies = () =>
       self.config.clustering && self.config.clusteringThreshold < JSONData.nodes.length;
     // Draws the data clustered as the current zoom requires, also when the data
     // is updated after the zoom has changed
@@ -752,7 +752,7 @@ class NetJSONGraphRender {
       let clusters = [];
       let data = JSONData;
       if (
-        clusteringApplies &&
+        clusteringApplies() &&
         self.leaflet.getZoom() < self.config.disableClusteringAtLevel
       ) {
         const nodeData = self.utils.makeCluster(self);
@@ -775,7 +775,7 @@ class NetJSONGraphRender {
     };
 
     const onZoomEnd = () => {
-      if (clusteringApplies) {
+      if (clusteringApplies()) {
         redraw();
       }
       self.utils.updateLabelVisibility(self, true);
@@ -803,6 +803,9 @@ class NetJSONGraphRender {
     };
 
     const onMoveEnd = async () => {
+      // A later move of the map or a new render makes this request obsolete
+      const request = {};
+      self.viewportRequest = request;
       const bounds = self.leaflet.getBounds();
       const removeBBoxData = () => {
         const removeNodes = new Set(self.bboxData.nodes);
@@ -824,6 +827,9 @@ class NetJSONGraphRender {
         self.hasMoreData
       ) {
         const data = await self.utils.getBBoxData.call(self, self.JSONParam, bounds);
+        if (self.viewportRequest !== request) {
+          return;
+        }
         self.config.prepareData.call(self, data);
         const dataNodeSet = new Set(self.data.nodes.map((n) => n.id));
         const sourceLinkSet = new Set(self.data.links.map((l) => l.source));
@@ -855,7 +861,7 @@ class NetJSONGraphRender {
     // Nothing is clustered unless clustering applies below, not even what an
     // earlier render clustered
     self.clusters = [];
-    if (clusteringApplies) {
+    if (clusteringApplies()) {
       let {clusters, nonClusterNodes, nonClusterLinks} = self.utils.makeCluster(self);
 
       // Only show clusters if we're below the disableClusteringAtLevel
@@ -881,32 +887,35 @@ class NetJSONGraphRender {
       // is not clustered
       self.clusters = clusters;
       self.utils.updateLabelVisibility(self, true);
-
-      self.echarts.on("click", (params) => {
-        if (
-          (params.componentSubType === "scatter" ||
-            params.componentSubType === "effectScatter") &&
-          params.data.cluster
-        ) {
-          // Leaflet would close the open popup, whose node may be in this
-          // cluster, and remove the node from the URL
-          params.event?.event?.stopPropagation();
-          const currentZoom = self.leaflet.getZoom();
-          const targetZoom = Math.min(currentZoom + 2, self.leaflet.getMaxZoom());
-
-          self.leaflet.setView(
-            [params.data.value[1], params.data.value[0]],
-            targetZoom,
-          );
-        }
-      });
     }
+    // Clusters may appear after the first draw, when fetched nodes exceed the
+    // clustering threshold, so clicking a cluster is always handled
+    if (self.clusterClickHandler && typeof self.echarts.off === "function") {
+      self.echarts.off("click", self.clusterClickHandler);
+    }
+    self.clusterClickHandler = (params) => {
+      if (
+        (params.componentSubType === "scatter" ||
+          params.componentSubType === "effectScatter") &&
+        params.data?.cluster
+      ) {
+        // Leaflet would close the open popup, whose node may be in this
+        // cluster, and remove the node from the URL
+        params.event?.event?.stopPropagation();
+        const currentZoom = self.leaflet.getZoom();
+        const targetZoom = Math.min(currentZoom + 2, self.leaflet.getMaxZoom());
+
+        self.leaflet.setView([params.data.value[1], params.data.value[0]], targetZoom);
+      }
+    };
+    self.echarts.on("click", self.clusterClickHandler);
     // A rerender on the same map replaces the handlers of the previous one,
     // which would keep drawing the previous data and configuration
     Object.entries(self.mapHandlers || {}).forEach(([event, handler]) => {
       self.leaflet.off(event, handler);
     });
     self.mapHandlers = {zoomend: onZoomEnd, moveend: onMoveEnd};
+    self.viewportRequest = null;
     Object.entries(self.mapHandlers).forEach(([event, handler]) => {
       self.leaflet.on(event, handler);
     });
