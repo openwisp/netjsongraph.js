@@ -2564,6 +2564,7 @@ describe("mapRender hides clustered polygons", () => {
     self.config.clustering = false;
     new NetJSONGraphRender().mapRender({type: "FeatureCollection", features: []}, self);
     expect(self.clusters).toEqual([]);
+    expect(zoomHandlers.size).toBe(1);
     zoomHandlers.forEach((handler) => handler());
     expect(self.clusters).toEqual([]);
   });
