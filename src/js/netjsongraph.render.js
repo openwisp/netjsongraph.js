@@ -1013,6 +1013,7 @@ class NetJSONGraphRender {
       nodes,
       links,
     });
+    self.utils.rebuildNodeLinkIndex.call(self, self.data);
   }
 }
 

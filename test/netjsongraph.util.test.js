@@ -1,4 +1,5 @@
 import NetJSONGraphUtil from "../src/js/netjsongraph.util";
+import NetJSONGraphUpdate from "../src/js/netjsongraph.update";
 import {geojsonToNetjson} from "../src/js/netjsongraph.geojson";
 
 // Mock Leaflet projection (minimal for pixel<->latlng)
@@ -487,52 +488,193 @@ describe("Test URL fragment utilities", () => {
 });
 
 describe("Test move Node in Real Time", () => {
-  test("updates node location, properties, value and calls setOption", () => {
+  function makeMap() {
     const util = new NetJSONGraphUtil();
-    const newLocation = {lat: 11, lng: 21};
-    const node = {
+
+    const first = {
       id: "node-1",
+      label: "Original",
       location: {lat: 10, lng: 20},
-      properties: {location: {lat: 10, lng: 20}},
+      _origLocation: {lat: 10, lng: 20},
     };
-    const series = [
-      {type: "line", data: []},
-      {
-        type: "scatter",
-        data: [
-          {
-            node,
-            value: [node.location.lng, node.location.lat],
-          },
-        ],
+
+    const second = {
+      id: "node-2",
+      location: {lat: 10.001, lng: 20},
+      _origLocation: {lat: 10.001, lng: 20},
+    };
+
+    // Cluster entries do not have a `node` property.
+    const cluster = {
+      id: 0,
+      cluster: true,
+      name: 2,
+      value: [20, 10],
+      childNodes: [first, second],
+    };
+
+    const map = {
+      utils: util,
+      config: {
+        clustering: true,
+        clusteringThreshold: 0,
+        disableClusteringAtLevel: 10,
+        mapOptions: {},
       },
-    ];
-    const echarts = {
-      getOption: jest.fn(() => ({
-        series: JSON.parse(JSON.stringify(series)),
-      })),
-      setOption: jest.fn(),
-    };
-    const mapContext = {
-      echarts,
+      data: {
+        nodes: [first, second],
+        links: [],
+      },
       nodeLinkIndex: {
-        [node.id]: node,
+        "node-1": first,
+        "node-2": second,
+      },
+      leaflet: {
+        getZoom: jest.fn(() => 5),
+      },
+      echarts: {
+        getOption: jest.fn(() => ({
+          series: [{id: "geo-map", data: [cluster]}],
+        })),
+        setOption: jest.fn(),
       },
     };
 
-    util.moveNodeInRealTime.call(mapContext, node.id, newLocation);
-    expect(echarts.getOption).toHaveBeenCalled();
-    expect(echarts.setOption).toHaveBeenCalled();
-    const calledArg = echarts.setOption.mock.calls[0][0];
-    expect(calledArg).toBeDefined();
-    expect(calledArg.series).toBeDefined();
-    const scatterSeries = calledArg.series.find((s) => s.type === "scatter");
-    expect(scatterSeries).toBeDefined();
-    const updated = scatterSeries.data.find((d) => d.node.id === node.id);
-    expect(updated).toBeDefined();
-    expect(updated.node.location).toEqual(newLocation);
-    expect(updated.node.properties.location).toEqual(newLocation);
-    expect(updated.value).toEqual([newLocation.lng, newLocation.lat]);
+    util.generateMapOption = jest.fn(() => ({series: []}));
+    util.makeCluster = jest.fn(() => ({
+      clusters: [],
+      nonClusterNodes: map.data.nodes,
+      nonClusterLinks: map.data.links,
+    }));
+    util.clearHighlight = jest.fn();
+    util.updateLabelVisibility = jest.fn();
+
+    return {map, util, first, second};
+  }
+
+  function mockAnimationFrame() {
+    const callbacks = [];
+    const original = global.requestAnimationFrame;
+
+    global.requestAnimationFrame = jest.fn((callback) => {
+      callbacks.push(callback);
+      return callbacks.length;
+    });
+
+    return {
+      run: () => callbacks.shift()(),
+      requestAnimationFrame: global.requestAnimationFrame,
+      restore: () => {
+        if (original === undefined) {
+          delete global.requestAnimationFrame;
+        } else {
+          global.requestAnimationFrame = original;
+        }
+      },
+    };
+  }
+
+  test("updates canonical node even when it is inside a cluster", () => {
+    const {map, util, first} = makeMap();
+    const location = {lat: 11, lng: 21};
+
+    util.scheduleNodeUpdate = jest.fn();
+
+    util.updateNodeInRealTime.call(map, "node-1", {location});
+
+    expect(first.location).toEqual(location);
+    expect(Reflect.get(first, "_origLocation")).toEqual(location);
+
+    // _origLocation should be a separate copy.
+    expect(Reflect.get(first, "_origLocation")).not.toBe(location);
+
+    // The implementation must not search ECharts series data.
+    expect(map.echarts.getOption).not.toHaveBeenCalled();
+
+    expect(util.scheduleNodeUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not schedule an update when coordinates are unchanged", () => {
+    const {map, util} = makeMap();
+
+    util.scheduleNodeUpdate = jest.fn();
+
+    util.updateNodeInRealTime.call(map, "node-1", {
+      location: {lat: 10, lng: 20},
+    });
+
+    expect(util.scheduleNodeUpdate).not.toHaveBeenCalled();
+  });
+
+  test("batches multiple location updates into one redraw", () => {
+    const {map, util, first, second} = makeMap();
+    const animationFrame = mockAnimationFrame();
+
+    try {
+      util.flushNodeUpdates = jest.fn();
+
+      util.updateNodeInRealTime.call(map, "node-1", {
+        location: {lat: 11, lng: 21},
+      });
+
+      util.updateNodeInRealTime.call(map, "node-2", {
+        location: {lat: 12, lng: 22},
+      });
+
+      // Both updates should share one scheduled callback.
+      expect(animationFrame.requestAnimationFrame).toHaveBeenCalledTimes(1);
+
+      expect(first.location).toEqual({lat: 11, lng: 21});
+      expect(second.location).toEqual({lat: 12, lng: 22});
+
+      expect(Reflect.get(first, "_origLocation")).toEqual({lat: 11, lng: 21});
+      expect(Reflect.get(second, "_origLocation")).toEqual({lat: 12, lng: 22});
+
+      // Execute the scheduled batch.
+      animationFrame.run();
+
+      expect(util.flushNodeUpdates).toHaveBeenCalledTimes(1);
+      expect(util.flushNodeUpdates).toHaveBeenCalledWith();
+    } finally {
+      animationFrame.restore();
+    }
+  });
+
+  test("moveNodeInRealTime delegates to updateNodeInRealTime", () => {
+    const util = new NetJSONGraphUtil();
+    const location = {lat: 11, lng: 21};
+
+    util.updateNodeInRealTime = jest.fn();
+
+    util.moveNodeInRealTime.call({utils: util}, "node-1", location);
+
+    expect(util.updateNodeInRealTime).toHaveBeenCalledWith("node-1", {location});
+  });
+});
+
+describe("rebuildNodeLinkIndex", () => {
+  test("indexes current nodes and valid links using string IDs", () => {
+    const util = new NetJSONGraphUpdate();
+    const graph = {};
+
+    const first = {id: 1};
+    const second = {id: "2"};
+    const link = {source: 1, target: "2"};
+
+    const data = {
+      nodes: [first, second],
+      links: [link, {source: "2", target: "missing"}],
+    };
+
+    const index = util.rebuildNodeLinkIndex.call(graph, data);
+
+    expect(index).toEqual({
+      1: first,
+      2: second,
+      "1~2": link,
+    });
+
+    expect(graph.nodeLinkIndex).toBe(index);
   });
 });
 
