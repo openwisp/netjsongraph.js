@@ -712,6 +712,11 @@ class NetJSONGraphRender {
     self.leaflet = self.echarts._api.getCoordinateSystems()[0].getLeaflet();
     // eslint-disable-next-line no-underscore-dangle
     self.leaflet._zoomAnimated = false;
+    Object.entries(self.mapHandlers || {}).forEach(([event, handler]) => {
+      self.leaflet.off(event, handler);
+    });
+    self.mapHandlers = {};
+    self.viewportRequest = null;
 
     // Leaflet draws the shapes; ECharts handles their labels and interactions.
     if (self.originalGeoJSON) {
@@ -772,20 +777,16 @@ class NetJSONGraphRender {
       }
     };
 
-    const onZoomEnd = () => {
-      if (clusteringApplies()) {
-        redraw();
-      }
-      self.utils.updateLabelVisibility(self, true);
-      // Zoom in/out buttons disabled only when it is equal to min/max zoomlevel
+    // Zoom in/out buttons disabled only when it is equal to min/max zoomlevel
+    const updateZoomControls = () => {
       // Manually handle zoom control state to ensure correct behavior with float zoom levels
-      const currentZoom = self.leaflet.getZoom();
-      const minZoom = self.leaflet.getMinZoom();
-      const maxZoom = self.leaflet.getMaxZoom();
-      const zoomIn = document.querySelector(".leaflet-control-zoom-in");
-      const zoomOut = document.querySelector(".leaflet-control-zoom-out");
+      const zoomIn = self.el.querySelector(".leaflet-control-zoom-in");
+      const zoomOut = self.el.querySelector(".leaflet-control-zoom-out");
 
       if (zoomIn && zoomOut) {
+        const currentZoom = self.leaflet.getZoom();
+        const minZoom = self.leaflet.getMinZoom();
+        const maxZoom = self.leaflet.getMaxZoom();
         if (Math.round(currentZoom) >= maxZoom) {
           zoomIn.classList.add("leaflet-disabled");
         } else {
@@ -798,6 +799,14 @@ class NetJSONGraphRender {
           zoomOut.classList.remove("leaflet-disabled");
         }
       }
+    };
+
+    const onZoomEnd = () => {
+      if (clusteringApplies()) {
+        redraw();
+      }
+      self.utils.updateLabelVisibility(self, true);
+      updateZoomControls();
     };
 
     const onMoveEnd = async () => {
@@ -907,16 +916,11 @@ class NetJSONGraphRender {
       }
     };
     self.echarts.on("click", self.clusterClickHandler);
-    // A rerender on the same map replaces the handlers of the previous one,
-    // which would keep drawing the previous data and configuration
-    Object.entries(self.mapHandlers || {}).forEach(([event, handler]) => {
-      self.leaflet.off(event, handler);
-    });
     self.mapHandlers = {zoomend: onZoomEnd, moveend: onMoveEnd};
-    self.viewportRequest = null;
     Object.entries(self.mapHandlers).forEach(([event, handler]) => {
       self.leaflet.on(event, handler);
     });
+    updateZoomControls();
     // A popup kept open from before a data update follows the new clusters
     if (typeof self.utils.updateClusteredPopup === "function") {
       self.utils.updateClusteredPopup(self, self.clusters);

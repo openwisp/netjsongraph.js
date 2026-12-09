@@ -1293,7 +1293,7 @@ describe("Test leaflet zoomend handler and zoom control state", () => {
   }
 
   function getZoomControlButtons(type) {
-    return document.querySelector(`.leaflet-control-zoom-${type}`);
+    return mapContainer.querySelector(`.leaflet-control-zoom-${type}`);
   }
 
   beforeEach(() => {
@@ -1348,7 +1348,7 @@ describe("Test leaflet zoomend handler and zoom control state", () => {
       event: {
         emit: jest.fn(),
       },
-      el: document.createElement("div"),
+      el: mapContainer,
     };
 
     jest.spyOn(L, "geoJSON").mockImplementation(() => ({
@@ -2567,6 +2567,58 @@ describe("mapRender hides clustered polygons", () => {
     expect(zoomHandlers.size).toBe(1);
     zoomHandlers.forEach((handler) => handler());
     expect(self.clusters).toEqual([]);
+  });
+
+  test("new data that is not clustered stays unclustered after fitting the view", () => {
+    const zoomHandlers = new Set();
+    const generateMapOption = jest.fn(() => ({series: []}));
+    const {self} = renderPolygonMap({
+      zoom: 5,
+      nodes: [area, point],
+      config: {...clustering, clusteringThreshold: 1},
+      utils: {
+        generateMapOption,
+        makeCluster: jest.fn(() => ({
+          clusters: [{cluster: true, childNodes: [area, point]}],
+          nonClusterNodes: [],
+          nonClusterLinks: [],
+        })),
+      },
+      leaflet: {
+        on: jest.fn(
+          (event, handler) => event === "zoomend" && zoomHandlers.add(handler),
+        ),
+        off: jest.fn((event, handler) => zoomHandlers.delete(handler)),
+        // Like Leaflet, fitting the view fires zoomend
+        fitBounds: jest.fn(() => zoomHandlers.forEach((handler) => handler())),
+      },
+    });
+    const drawnClusters = () => generateMapOption.mock.calls.at(-1)[2] || [];
+    expect(drawnClusters()).toHaveLength(1);
+    // A single node is below the clustering threshold
+    self.utils.geojsonToNetjson.mockReturnValue({nodes: [point], links: []});
+    new NetJSONGraphRender().mapRender({type: "FeatureCollection", features: []}, self);
+    expect(self.leaflet.fitBounds).toHaveBeenCalled();
+    expect(drawnClusters()).toEqual([]);
+    expect(self.clusters).toEqual([]);
+  });
+
+  test("the zoom buttons follow the zoom applied while fitting the view", () => {
+    const el = document.createElement("div");
+    el.innerHTML =
+      '<a class="leaflet-control-zoom-in"></a><a class="leaflet-control-zoom-out"></a>';
+    renderPolygonMap({
+      zoom: 18,
+      nodes: [area, point],
+      leaflet: {fitBounds: jest.fn(), off: jest.fn()},
+      self: {el},
+    });
+    expect(el.querySelector(".leaflet-control-zoom-in").classList).toContain(
+      "leaflet-disabled",
+    );
+    expect(el.querySelector(".leaflet-control-zoom-out").classList).not.toContain(
+      "leaflet-disabled",
+    );
   });
 
   test("a viewport response requested before a new render is discarded", async () => {
