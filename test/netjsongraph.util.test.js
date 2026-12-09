@@ -1,6 +1,6 @@
 import L from "leaflet";
 import getLeaflet from "../src/js/leaflet-loader";
-import NetJSONGraphUtil from "../src/js/netjsongraph.util";
+import NetJSONGraphUtil, {getClusteringCutoff} from "../src/js/netjsongraph.util";
 import {geojsonToNetjson} from "../src/js/netjsongraph.geojson";
 
 // Lets a test choose the Leaflet found by the library, none by default
@@ -490,10 +490,11 @@ describe("Test URL fragment utilities", () => {
     distance = 0,
     atZoom = 3,
     disableClusteringAtLevel = 8,
+    maxZoom = 18,
   }) => {
     const el = document.createElement("div");
     document.body.appendChild(el);
-    const map = L.map(el, {minZoom: 0, maxZoom: 18, zoomSnap}).setView([0, 0], 4);
+    const map = L.map(el, {minZoom: 0, maxZoom, zoomSnap}).setView([0, 0], 4);
     const a = map.unproject([1000, 1000], atZoom);
     const b = map.unproject([1000 + distance, 1000], atZoom);
     const nodes = [a, b].map((loc, id) => ({
@@ -555,6 +556,17 @@ describe("Test URL fragment utilities", () => {
     const zoom = utils.getUnclusteredZoom(self, nodes[0], 3);
     map.setView([0, 0], zoom, {animate: false});
     expect(map.getZoom()).toBeGreaterThanOrEqual(8.3);
+    remove();
+  });
+
+  test("getUnclusteredZoom stops at the max zoom when it is below disableClusteringAtLevel", () => {
+    // At the same location, the nodes are clustered at every zoom of the map
+    const {nodes, self, remove} = realMapWithTwoNodes({maxZoom: 6});
+    expect(getClusteringCutoff(self)).toBe(6);
+    expect(utils.getUnclusteredZoom(self, nodes[0], 3)).toBe(6);
+    // Also when clustering is never disabled
+    self.config.disableClusteringAtLevel = Infinity;
+    expect(utils.getUnclusteredZoom(self, nodes[0], 3)).toBe(6);
     remove();
   });
 

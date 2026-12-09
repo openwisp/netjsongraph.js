@@ -2631,6 +2631,34 @@ describe("mapRender hides clustered polygons", () => {
     expect(drawnClusters()).toEqual([]);
     expect(shown.has(layers[0])).toBe(true);
   });
+
+  test("nothing is clustered at the max zoom of the map when it is below disableClusteringAtLevel", () => {
+    const generateMapOption = jest.fn(() => ({series: []}));
+    const {leaflet, capturedEvents} = renderPolygonMap({
+      zoom: 6,
+      nodes: [area, point],
+      config: clustering,
+      leaflet: {getMaxZoom: jest.fn(() => 6)},
+      utils: {
+        generateMapOption,
+        makeCluster: jest.fn(() => ({
+          clusters: [{cluster: true, childNodes: [area, point]}],
+          nonClusterNodes: [],
+          nonClusterLinks: [],
+        })),
+      },
+    });
+    const drawnClusters = () => generateMapOption.mock.calls.at(-1)[2] || [];
+    expect(drawnClusters()).toEqual([]);
+
+    leaflet.getZoom.mockReturnValue(5);
+    capturedEvents.zoomend();
+    expect(drawnClusters()).toHaveLength(1);
+
+    leaflet.getZoom.mockReturnValue(6);
+    capturedEvents.zoomend();
+    expect(drawnClusters()).toEqual([]);
+  });
 });
 
 describe("Polygon clicks are forwarded to ECharts", () => {
