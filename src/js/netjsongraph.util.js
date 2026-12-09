@@ -4,6 +4,22 @@ import {geojsonToNetjson as convertGeojson, isPolygon} from "./netjsongraph.geoj
 import getLeaflet from "./leaflet-loader";
 
 /**
+ * The zoom level from which nothing is clustered: disableClusteringAtLevel,
+ * or the max zoom of the map when it is lower, so that nodes which share a
+ * location can still be told apart.
+ *
+ * @param {Object} self  NetJSONGraph instance
+ * @returns {number}
+ */
+export const getClusteringCutoff = (self) => {
+  const {disableClusteringAtLevel} = self.config;
+  const maxZoom = self.leaflet?.getMaxZoom?.();
+  return Number.isFinite(maxZoom)
+    ? Math.min(disableClusteringAtLevel, maxZoom)
+    : disableClusteringAtLevel;
+};
+
+/**
  * Whether the node with the given id is inside one of the given clusters.
  *
  * @param {Array}         clusters  Clusters currently displayed on the map
@@ -1570,7 +1586,7 @@ class NetJSONGraphUtil {
 
   /**
    * The lowest zoom level, from the given one, at which the node is not in a
-   * cluster. At disableClusteringAtLevel nothing is clustered.
+   * cluster. At the clustering cutoff nothing is clustered.
    *
    * @param {Object} self      NetJSONGraph instance
    * @param {Object} node      Node to show
@@ -1578,7 +1594,8 @@ class NetJSONGraphUtil {
    * @returns {number}
    */
   getUnclusteredZoom(self, node, fromZoom) {
-    const {clustering, clusteringThreshold, disableClusteringAtLevel} = self.config;
+    const {clustering, clusteringThreshold} = self.config;
+    const disableClusteringAtLevel = getClusteringCutoff(self);
     const allNodes = self.data?.nodes || [];
     if (!clustering || clusteringThreshold >= allNodes.length) {
       return fromZoom;

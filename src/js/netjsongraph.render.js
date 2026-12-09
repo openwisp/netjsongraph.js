@@ -15,6 +15,7 @@ import {
   isPolygon,
   updatePolygonOverlays,
 } from "./netjsongraph.geojson";
+import {getClusteringCutoff} from "./netjsongraph.util";
 
 use([
   GraphChart,
@@ -751,10 +752,7 @@ class NetJSONGraphRender {
     const redraw = () => {
       let clusters = [];
       let data = JSONData;
-      if (
-        clusteringApplies() &&
-        self.leaflet.getZoom() < self.config.disableClusteringAtLevel
-      ) {
+      if (clusteringApplies() && self.leaflet.getZoom() < getClusteringCutoff(self)) {
         const nodeData = self.utils.makeCluster(self);
         clusters = nodeData.clusters;
         data = {
@@ -864,8 +862,8 @@ class NetJSONGraphRender {
     if (clusteringApplies()) {
       let {clusters, nonClusterNodes, nonClusterLinks} = self.utils.makeCluster(self);
 
-      // Only show clusters if we're below the disableClusteringAtLevel
-      if (self.leaflet.getZoom() >= self.config.disableClusteringAtLevel) {
+      // Only show clusters below disableClusteringAtLevel and the max zoom
+      if (self.leaflet.getZoom() >= getClusteringCutoff(self)) {
         clusters = [];
         nonClusterNodes = JSONData.nodes;
         nonClusterLinks = JSONData.links;
