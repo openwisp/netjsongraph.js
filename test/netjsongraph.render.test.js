@@ -489,12 +489,12 @@ describe("Test deal data by worker", () => {
     if (url === "multipleInterfacesWorker.js") {
       // Mock Worker that invokes actual dealJSONData on received data
       return {
-        postMessage: jest.fn(function(data) {
+        postMessage: jest.fn(function (data) {
           // Store reference for callback
           this.receivedData = data;
         }),
         onmessage: jest.fn(),
-        addEventListener: jest.fn(function(event, callback) {
+        addEventListener: jest.fn(function (event, callback) {
           if (event === "message") {
             // Invoke actual dealJSONData on the posted data
             const processed = dealJSONData(this.receivedData);
@@ -532,7 +532,7 @@ describe("Test deal data by worker", () => {
 
     // Build set of link keys for verification
     const linkKeys = new Set(
-      processed.links.map(link => `${link.source}~${link.target}`)
+      processed.links.map((link) => `${link.source}~${link.target}`),
     );
 
     // Assert the exact canonical link pairs after deduplication and self-loop removal
@@ -540,7 +540,7 @@ describe("Test deal data by worker", () => {
     expect(linkKeys.has("172.31.0.5~172.31.1.100")).toBe(true);
 
     // Verify no self-loops
-    processed.links.forEach(link => {
+    processed.links.forEach((link) => {
       expect(link.source).not.toBe(link.target);
     });
   });
@@ -548,11 +548,11 @@ describe("Test deal data by worker", () => {
   // Helper to create a mock Worker that processes interface-addressed data
   function createMultipleInterfacesMockWorker(onMessageProcessed) {
     return {
-      postMessage: jest.fn(function(data) {
+      postMessage: jest.fn(function (data) {
         this.receivedData = JSON.parse(JSON.stringify(data));
       }),
       onmessage: jest.fn(),
-      addEventListener: jest.fn(function(event, callback) {
+      addEventListener: jest.fn(function (event, callback) {
         if (event === "message") {
           const processed = dealJSONData(this.receivedData);
           callback({data: processed});
@@ -627,7 +627,11 @@ describe("Test deal data by worker", () => {
         } else if (Date.now() - startTime > maxWait) {
           window.Worker = originalWorker;
           window.fetch = originalFetch;
-          reject(new Error("Test B: Graph state not updated after Worker processing within 5 seconds"));
+          reject(
+            new Error(
+              "Test B: Graph state not updated after Worker processing within 5 seconds",
+            ),
+          );
         } else {
           setTimeout(checkState, 50);
         }
@@ -682,7 +686,7 @@ describe("Test deal data by worker", () => {
       graphCB,
       fixtureData,
       "multipleInterfacesWorker.js",
-      testCallback
+      testCallback,
     );
 
     try {
@@ -695,8 +699,8 @@ describe("Test deal data by worker", () => {
       expect(callbackObservedIndex["172.31.0.5~172.31.1.100"]).toBeDefined();
 
       // Verify callback observed correct number of canonical links
-      const canonicalLinkCount = Object.keys(callbackObservedIndex).filter(
-        key => key.includes("~")
+      const canonicalLinkCount = Object.keys(callbackObservedIndex).filter((key) =>
+        key.includes("~"),
       ).length;
       expect(canonicalLinkCount).toBe(2);
 
