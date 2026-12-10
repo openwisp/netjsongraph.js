@@ -1587,7 +1587,9 @@ class NetJSONGraphUtil {
       // The node may be left from data that has been replaced since, its index
       // then points to another feature
       if (feature && self.polygonNodes?.get(feature)?.id === node.id) {
-        self.config.onClickElement.call(self, "Feature", {...feature.properties});
+        self.config.onClickElement.call(self, "Feature", {
+          ...feature.properties,
+        });
       } else {
         self.config.onClickElement.call(self, source && target ? "link" : "node", node);
       }
@@ -1710,6 +1712,68 @@ class NetJSONGraphUtil {
       return;
     }
     self.el.classList.toggle("njg-hide-tooltip", !visible);
+  }
+
+  /**
+   * @function
+   * @name deduplicateNodesById
+   * Deduplicates an array of nodes based on their 'id' property.
+   * Keeps the first occurrence of each ID and logs a warning for duplicates.
+   * Nodes with a falsy 'id' (undefined, null, false, 0, NaN, empty string) are kept.
+   * Semantics are identical to the Worker-side implementation in netjsonWorker.js.
+   *
+   * @param  {array}  nodes   The array of node objects to deduplicate
+   * @returns {array}         A new array containing nodes with unique IDs
+   */
+  deduplicateNodesById(nodes) {
+    const uniqueNodes = [];
+    const nodeIds = new Set();
+    nodes.forEach((node) => {
+      if (node.id) {
+        if (nodeIds.has(node.id)) {
+          console.warn(`Duplicate node ID detected and skipped: ${node.id}`);
+        } else {
+          nodeIds.add(node.id);
+          uniqueNodes.push(node);
+        }
+      } else {
+        // Keep nodes with falsy (or missing) IDs
+        uniqueNodes.push(node);
+      }
+    });
+    return uniqueNodes;
+  }
+
+  /**
+   * @function
+   * @name synchronizeNodeLinkIndex
+   * Rebuild nodeLinkIndex to match actual graph objects.
+   * This ensures the index is consistent after mergeData operations.
+   *
+   * @param  {object}  self   NetJSONGraph object
+   *
+   */
+  synchronizeNodeLinkIndex(self) {
+    // Initialize or clear the index
+    self.nodeLinkIndex = {};
+
+    // Index all nodes by ID
+    if (self.data && Array.isArray(self.data.nodes)) {
+      self.data.nodes.forEach((node) => {
+        // Include nodes with defined IDs (including numeric 0), but exclude undefined/null
+        if (node.id !== undefined && node.id !== null) {
+          self.nodeLinkIndex[node.id] = node;
+        }
+      });
+    }
+
+    // Index all links by canonical key (source~target)
+    if (self.data && Array.isArray(self.data.links)) {
+      self.data.links.forEach((link) => {
+        const key = `${link.source}~${link.target}`;
+        self.nodeLinkIndex[key] = link;
+      });
+    }
   }
 }
 

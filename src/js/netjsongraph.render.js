@@ -942,6 +942,23 @@ class NetJSONGraphRender {
       });
       // modify this.data
       self.utils.mergeData(JSONData, self);
+
+      // Rebuild flatNodes cache from the complete merged nodes to avoid stale
+      // Worker chunk-only cache (which contains only appended nodes with properties).
+      // This ensures link endpoint resolution works for both old and new nodes.
+      if (self.data) {
+        self.data.flatNodes = {};
+        if (self.data.nodes) {
+          self.data.nodes.forEach((node) => {
+            if (node.properties) {
+              self.data.flatNodes[node.id] = self.utils.fastDeepCopy(node);
+            }
+          });
+        }
+      }
+
+      // Synchronize nodeLinkIndex with actual graph objects after mergeData
+      self.utils.synchronizeNodeLinkIndex(self);
     }
 
     self.config.afterUpdate.call(self);
@@ -963,6 +980,9 @@ class NetJSONGraphRender {
     if (self.data.nodes && self.data.nodes.length > 0) {
       self.data.nodes = self.utils.deduplicateNodesById(self.data.nodes);
     }
+
+    // Synchronize nodeLinkIndex with actual graph objects after deduplication
+    self.utils.synchronizeNodeLinkIndex(self);
 
     // `graph` render can't append data. So we have to merge the data and re-render.
     self.utils.render();

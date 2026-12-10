@@ -1,5 +1,6 @@
 const {dealJSONData, operations} = require("../src/js/netjsonWorker");
 const NetJSONGraphRender = require("../src/js/netjsongraph.render").default;
+const NetJSONGraphUtil = require("../src/js/netjsongraph.util").default;
 
 // Test data for duplicate node handling
 const duplicateNodeTestData = new Map([
@@ -215,6 +216,7 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
         mergeData: netJSONGraphRender.mergeData,
         render: jest.fn(),
         deduplicateNodesById: operations.deduplicateNodesById,
+        synchronizeNodeLinkIndex: new NetJSONGraphUtil().synchronizeNodeLinkIndex,
       },
       config: {
         afterUpdate: jest.fn(),
