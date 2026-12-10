@@ -284,7 +284,10 @@ describe("highlight click handling", () => {
       );
       expect(self.utils.setTooltipVisibility).toHaveBeenCalledWith(self, true);
       expect(self.utils.updateLabelVisibility).toHaveBeenCalledWith(self, true);
-      self.echartsClickHandler({componentSubType: "scatter", data: {node: second}});
+      self.echartsClickHandler({
+        componentSubType: "scatter",
+        data: {node: second},
+      });
       expect(self.gui.loadNodePopup).not.toHaveBeenCalled();
       jest.runAllTimers();
       expect(self.gui.loadNodePopup).toHaveBeenCalledTimes(1);
@@ -310,10 +313,18 @@ describe("highlight click handling", () => {
     const node = {id: "node-1"};
     const link = {source: "node-1", target: "node-2"};
     expect(
-      tooltip.formatter({componentSubType: "graph", dataType: "node", data: node}),
+      tooltip.formatter({
+        componentSubType: "graph",
+        dataType: "node",
+        data: node,
+      }),
     ).toBe("node tooltip");
     expect(
-      tooltip.formatter({componentSubType: "graph", dataType: "edge", data: link}),
+      tooltip.formatter({
+        componentSubType: "graph",
+        dataType: "edge",
+        data: link,
+      }),
     ).toBe("link tooltip");
     expect(tooltip.formatter({componentSubType: "scatter", data: {node}})).toBe(
       "node tooltip",
@@ -707,6 +718,390 @@ describe("Test deal data by worker", () => {
       // Verify input was NOT mutated: original fixture still has 4 links
       // This confirms Worker received a structured clone, not a reference
       expect(fixtureData.links.length).toBe(4);
+    } finally {
+      window.Worker = originalWorker;
+    }
+  });
+
+  test("Test E: Appending data preserves existing nodeLinkIndex entries", () => {
+    // Test appending (override = false) with Worker
+    const graphAppend = new NetJSONGraphCore("test");
+    graphAppend.event = graphAppend.utils.createEvent();
+
+    const originalWorker = window.Worker;
+    window.Worker = jest.fn((url) => {
+      if (url === "multipleInterfacesWorker.js") {
+        return createMultipleInterfacesMockWorker();
+      }
+      return originalWorker(url);
+    });
+
+    graphAppend.setConfig({
+      dealDataByWorker: "multipleInterfacesWorker.js",
+      render: () => {},
+      afterUpdate: () => {},
+      onRender: () => {},
+      onReady: () => {},
+      onLoad: () => {},
+      onInit: () => {},
+      onUpdate: () => {},
+    });
+    graphAppend.setUtils();
+
+    // Set up initial state with some existing nodes and links
+    const existingData = {
+      nodes: [{id: "existing1"}, {id: "existing2"}],
+      links: [{source: "existing1", target: "existing2"}],
+    };
+    graphAppend.data = existingData;
+    graphAppend.nodeLinkIndex = {};
+    existingData.nodes.forEach((node) => {
+      graphAppend.nodeLinkIndex[node.id] = node;
+    });
+    const [existingLink] = existingData.links;
+    graphAppend.nodeLinkIndex["existing1~existing2"] = existingLink;
+
+    // Prepare appended fixture (interface-addressed data)
+    const appendData = JSON.parse(JSON.stringify(multipleInterfacesFixture));
+
+    // Call dealDataByWorker with callback and override = false
+    let callbackInvoked = false;
+    const testCallback = jest.fn(() => {
+      callbackInvoked = true;
+    });
+
+    graphAppend.utils.dealDataByWorker.call(
+      graphAppend,
+      appendData,
+      "multipleInterfacesWorker.js",
+      testCallback,
+      false, // override = false (append mode)
+    );
+
+    try {
+      // Verify callback was invoked
+      expect(testCallback).toHaveBeenCalled();
+      expect(callbackInvoked).toBe(true);
+
+      // Verify existing nodeLinkIndex entries are preserved
+      expect(graphAppend.nodeLinkIndex.existing1).toBeDefined();
+      expect(graphAppend.nodeLinkIndex.existing2).toBeDefined();
+      expect(graphAppend.nodeLinkIndex["existing1~existing2"]).toBeDefined();
+
+      // Verify canonical links from Worker are added
+      expect(graphAppend.nodeLinkIndex["172.31.2.100~172.31.0.5"]).toBeDefined();
+      expect(graphAppend.nodeLinkIndex["172.31.0.5~172.31.1.100"]).toBeDefined();
+    } finally {
+      window.Worker = originalWorker;
+    }
+  });
+
+  test("Test F: Appending data retains links between existing and new nodes", () => {
+    // Test that links connecting existing nodes to newly appended nodes are retained
+    const graphCrossLink = new NetJSONGraphCore("test");
+    graphCrossLink.event = graphCrossLink.utils.createEvent();
+
+    const originalWorker = window.Worker;
+    window.Worker = jest.fn((url) => {
+      if (url === "customWorker.js") {
+        return {
+          postMessage: jest.fn(function (data) {
+            this.receivedData = JSON.parse(JSON.stringify(data));
+          }),
+          onmessage: jest.fn(),
+          addEventListener: jest.fn(function (event, callback) {
+            if (event === "message") {
+              // Simulate Worker processing: convert interface addresses to canonical IDs
+              const processed = {
+                nodes: this.receivedData.nodes.map((node) => ({
+                  ...node,
+                  id: node.id === "172.31.0.1" ? "node-new-1" : node.id,
+                })),
+                links: this.receivedData.links.map((link) => ({
+                  ...link,
+                  source: link.source === "172.31.0.1" ? "node-new-1" : link.source,
+                })),
+              };
+              callback({data: processed});
+            }
+          }),
+        };
+      }
+      return originalWorker(url);
+    });
+
+    graphCrossLink.setConfig({
+      dealDataByWorker: "customWorker.js",
+      render: () => {},
+      afterUpdate: () => {},
+      onRender: () => {},
+      onReady: () => {},
+      onLoad: () => {},
+      onInit: () => {},
+      onUpdate: () => {},
+    });
+    graphCrossLink.setUtils();
+
+    // Set up existing state: one node with an ID
+    graphCrossLink.data = {
+      nodes: [{id: "existing-node"}],
+      links: [],
+    };
+    graphCrossLink.nodeLinkIndex = {
+      "existing-node": {id: "existing-node"},
+    };
+
+    // Prepare appended data: new node with a link to existing node
+    const appendData = {
+      nodes: [{id: "172.31.0.1"}],
+      links: [{source: "172.31.0.1", target: "existing-node"}],
+    };
+
+    let callbackInvoked = false;
+    const testCallback = jest.fn(() => {
+      callbackInvoked = true;
+    });
+
+    graphCrossLink.utils.dealDataByWorker.call(
+      graphCrossLink,
+      appendData,
+      "customWorker.js",
+      testCallback,
+      false, // override = false (append mode)
+    );
+
+    try {
+      expect(testCallback).toHaveBeenCalled();
+      expect(callbackInvoked).toBe(true);
+
+      // Verify the cross-link between existing and new nodes is retained
+      // Note: the mock worker converts 172.31.0.1 to node-new-1
+      expect(graphCrossLink.nodeLinkIndex["node-new-1~existing-node"]).toBeDefined();
+      expect(graphCrossLink.nodeLinkIndex["existing-node"]).toBeDefined();
+    } finally {
+      window.Worker = originalWorker;
+    }
+  });
+
+  test("Test G: Replacement (override = true) clears stale nodeLinkIndex entries", () => {
+    // Verify that replacement mode still clears the index as before
+    const graphReplace = new NetJSONGraphCore("test");
+    graphReplace.event = graphReplace.utils.createEvent();
+
+    const originalWorker = window.Worker;
+    window.Worker = jest.fn((url) => {
+      if (url === "multipleInterfacesWorker.js") {
+        return createMultipleInterfacesMockWorker();
+      }
+      return originalWorker(url);
+    });
+
+    graphReplace.setConfig({
+      dealDataByWorker: "multipleInterfacesWorker.js",
+      render: () => {},
+      afterUpdate: () => {},
+      onRender: () => {},
+      onReady: () => {},
+      onLoad: () => {},
+      onInit: () => {},
+      onUpdate: () => {},
+    });
+    graphReplace.setUtils();
+
+    // Set up initial state with some nodes
+    graphReplace.data = {
+      nodes: [{id: "old-node"}],
+      links: [],
+    };
+    graphReplace.nodeLinkIndex = {
+      "old-node": {id: "old-node"},
+      "old-link": {source: "old-node", target: "other"},
+    };
+
+    const fixtureData = JSON.parse(JSON.stringify(multipleInterfacesFixture));
+
+    let callbackInvoked = false;
+    const testCallback = jest.fn(() => {
+      callbackInvoked = true;
+    });
+
+    graphReplace.utils.dealDataByWorker.call(
+      graphReplace,
+      fixtureData,
+      "multipleInterfacesWorker.js",
+      testCallback,
+      true, // override = true (replacement mode)
+    );
+
+    try {
+      expect(testCallback).toHaveBeenCalled();
+      expect(callbackInvoked).toBe(true);
+
+      // Verify old entries are cleared
+      expect(graphReplace.nodeLinkIndex["old-node"]).toBeUndefined();
+      expect(graphReplace.nodeLinkIndex["old-link"]).toBeUndefined();
+
+      // Verify new canonical entries are present
+      expect(graphReplace.nodeLinkIndex["172.31.2.100~172.31.0.5"]).toBeDefined();
+      expect(graphReplace.nodeLinkIndex["172.31.0.5~172.31.1.100"]).toBeDefined();
+    } finally {
+      window.Worker = originalWorker;
+    }
+  });
+
+  test("Test H: JSONDataUpdate(data, override=false) forwards override to dealDataByWorker", async () => {
+    // Integration test: verify override parameter is passed through the call chain
+    const graphIntegration = new NetJSONGraphCore("test");
+    graphIntegration.event = graphIntegration.utils.createEvent();
+
+    const originalWorker = window.Worker;
+    let dealDataByWorkerCalled = false;
+    let dealDataByWorkerOverride = null;
+
+    // Spy on dealDataByWorker to capture the override argument
+    const originalDealDataByWorker = graphIntegration.utils.dealDataByWorker;
+    graphIntegration.utils.dealDataByWorker = jest.fn(
+      function (incomingData, workerFile, callback, override) {
+        dealDataByWorkerCalled = true;
+        dealDataByWorkerOverride = override;
+        // Call the original to maintain behavior
+        return originalDealDataByWorker.call(
+          this,
+          incomingData,
+          workerFile,
+          callback,
+          override,
+        );
+      },
+    );
+
+    window.Worker = jest.fn((url) => {
+      if (url === "integrationWorker.js") {
+        return {
+          postMessage: jest.fn(function (data) {
+            this.receivedData = data;
+          }),
+          addEventListener: jest.fn(function (event, callback) {
+            if (event === "message") {
+              callback({data: this.receivedData});
+            }
+          }),
+        };
+      }
+      return originalWorker(url);
+    });
+
+    graphIntegration.setConfig({
+      dealDataByWorker: "integrationWorker.js",
+      render: () => {},
+      prepareData: () => {},
+      afterUpdate: () => {},
+      onRender: () => {},
+      onReady: () => {},
+      onLoad: () => {},
+      onInit: () => {},
+      onUpdate: () => {},
+    });
+    graphIntegration.setUtils();
+
+    // Set initial data
+    graphIntegration.data = {
+      nodes: [{id: "initial-node"}],
+      links: [],
+    };
+
+    // Call JSONDataUpdate with override = false (append mode)
+    await graphIntegration.utils.JSONDataUpdate.call(
+      graphIntegration,
+      {
+        nodes: [{id: "appended-node"}],
+        links: [],
+      },
+      false, // override = false
+    );
+
+    try {
+      // Verify dealDataByWorker was called with override = false
+      expect(dealDataByWorkerCalled).toBe(true);
+      expect(dealDataByWorkerOverride).toBe(false);
+    } finally {
+      window.Worker = originalWorker;
+    }
+  });
+
+  test("Test I: Appending duplicate node ID preserves existing node in nodeLinkIndex", () => {
+    // Regression test: verify that appending data with duplicate node ID does not
+    // replace the existing node in nodeLinkIndex (consistency with mergeData behavior)
+    const graphDupNode = new NetJSONGraphCore("test");
+    graphDupNode.event = graphDupNode.utils.createEvent();
+
+    const originalWorker = window.Worker;
+    window.Worker = jest.fn((url) => {
+      if (url === "dupNodeWorker.js") {
+        return {
+          postMessage: jest.fn(function (data) {
+            this.receivedData = JSON.parse(JSON.stringify(data));
+          }),
+          addEventListener: jest.fn(function (event, callback) {
+            if (event === "message") {
+              // Worker returns the data as-is (no transformation)
+              callback({data: this.receivedData});
+            }
+          }),
+        };
+      }
+      return originalWorker(url);
+    });
+
+    graphDupNode.setConfig({
+      dealDataByWorker: "dupNodeWorker.js",
+      render: () => {},
+      prepareData: () => {},
+      afterUpdate: () => {},
+      onRender: () => {},
+      onReady: () => {},
+      onLoad: () => {},
+      onInit: () => {},
+      onUpdate: () => {},
+    });
+    graphDupNode.setUtils();
+
+    // Set up initial state with an existing node
+    const existingNode = {id: "node-1", label: "existing"};
+    graphDupNode.data = {
+      nodes: [existingNode],
+      links: [],
+    };
+    graphDupNode.nodeLinkIndex = {
+      "node-1": existingNode,
+    };
+
+    // Prepare appended data with a duplicate node ID but different properties
+    const appendData = {
+      nodes: [{id: "node-1", label: "incoming"}],
+      links: [],
+    };
+
+    let callbackInvoked = false;
+    const testCallback = jest.fn(() => {
+      callbackInvoked = true;
+    });
+
+    graphDupNode.utils.dealDataByWorker.call(
+      graphDupNode,
+      appendData,
+      "dupNodeWorker.js",
+      testCallback,
+      false, // override = false (append mode)
+    );
+
+    try {
+      expect(testCallback).toHaveBeenCalled();
+      expect(callbackInvoked).toBe(true);
+
+      // Verify the existing node is still in the index (not replaced by incoming duplicate)
+      expect(graphDupNode.nodeLinkIndex["node-1"]).toBeDefined();
+      expect(graphDupNode.nodeLinkIndex["node-1"].label).toBe("existing");
     } finally {
       window.Worker = originalWorker;
     }
@@ -2494,7 +2889,11 @@ const renderPolygonMap = ({
   zoom,
   nodes,
   features = [
-    {type: "Feature", properties: {}, geometry: {type: "Polygon", coordinates: []}},
+    {
+      type: "Feature",
+      properties: {},
+      geometry: {type: "Polygon", coordinates: []},
+    },
   ],
   config = {},
   utils = {},
@@ -2553,7 +2952,9 @@ const renderPolygonMap = ({
     echarts: {
       setOption: jest.fn(),
       on: jest.fn(),
-      _api: {getCoordinateSystems: jest.fn(() => [{getLeaflet: () => leaflet}])},
+      _api: {
+        getCoordinateSystems: jest.fn(() => [{getLeaflet: () => leaflet}]),
+      },
     },
     utils: {
       deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
@@ -2581,7 +2982,11 @@ describe("mapRender hides clustered polygons", () => {
   };
   const area = {
     id: "area",
-    properties: {location: {lat: 1, lng: 1}, _featureType: "Polygon", _featureIndex: 0},
+    properties: {
+      location: {lat: 1, lng: 1},
+      _featureType: "Polygon",
+      _featureIndex: 0,
+    },
   };
   const point = {id: "point", properties: {location: {lat: 1, lng: 1}}};
 
@@ -2727,7 +3132,10 @@ describe("Polygon clicks are forwarded to ECharts", () => {
       ],
       config: {geoOptions},
       utils: {clearHighlight: jest.fn()},
-      self: {data: {nodes: [point, node], links: []}, echartsClickHandler: jest.fn()},
+      self: {
+        data: {nodes: [point, node], links: []},
+        echartsClickHandler: jest.fn(),
+      },
     });
     return {self, node, clickHandlers};
   };
@@ -2776,7 +3184,9 @@ describe("Polygon clicks are forwarded to ECharts", () => {
       {type: "showTip", seriesIndex: 0, dataIndex: 1},
     ]);
     handlers.mouseout();
-    expect(self.echarts.dispatchAction).toHaveBeenLastCalledWith({type: "hideTip"});
+    expect(self.echarts.dispatchAction).toHaveBeenLastCalledWith({
+      type: "hideTip",
+    });
     expect(self.echarts.dispatchAction).toHaveBeenCalledWith({
       type: "downplay",
       seriesIndex: 0,
@@ -2818,7 +3228,9 @@ describe("Polygon clicks are forwarded to ECharts", () => {
     self.config.render = self.utils.mapRender;
     self.echarts = {
       appendData: jest.fn(),
-      getModel: () => ({getSeriesByIndex: () => ({getData: () => ({count: () => 3})})}),
+      getModel: () => ({
+        getSeriesByIndex: () => ({getData: () => ({count: () => 3})}),
+      }),
     };
     self.utils.clearHighlight = jest.fn();
     self.utils.generateMapOption = render.generateMapOption.bind(render);
@@ -2997,7 +3409,10 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
       features: [area("area-1", 0), area("area-2", 1), area("area-3", 2)],
     });
     map.event = map.utils.createEvent();
-    map.leaflet = {getPane: jest.fn(), createPane: jest.fn(() => ({style: {}}))};
+    map.leaflet = {
+      getPane: jest.fn(),
+      createPane: jest.fn(() => ({style: {}})),
+    };
     await new Promise((resolve) => {
       map.setConfig({
         maxPointsFetched: 2,

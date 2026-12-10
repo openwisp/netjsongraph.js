@@ -123,6 +123,7 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
               JSONData,
               self.config.dealDataByWorker,
               update,
+              override,
             );
           } else {
             update();
@@ -146,12 +147,13 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
    * @param  {object}    JSONData     NetJSONData
    * @param  {string}    workerFile   url
    * @param  {function}  callback     override data and render defaultly.
+   * @param  {boolean}   override     whether to replace all data (true) or append (false). Defaults to true.
    *
    * @this   {object}    self        NetJSONGraph object
    *
    */
 
-  dealDataByWorker(JSONData, workerFile, callback) {
+  dealDataByWorker(JSONData, workerFile, callback, override = true) {
     const worker = new Worker(workerFile);
     const self = this;
 
@@ -162,17 +164,31 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
       console.error("Error in dealing JSONData!");
     });
     worker.addEventListener("message", (e) => {
-      // After Worker processes, rebuild nodeLinkIndex with canonical node and link entries.
-      // The Worker has converted interface addresses to canonical node IDs.
+      // Preserve the existing index when appending data.
+      if (override) {
+        self.nodeLinkIndex = {};
+      }
+
       const nodeSet = new Set();
-      self.nodeLinkIndex = {};
+
+      // Include existing nodes so links between old and new nodes are retained.
+      if (!override && self.data && self.data.nodes) {
+        self.data.nodes.forEach((node) => {
+          nodeSet.add(node.id);
+        });
+      }
+
+      // Add processed incoming nodes to the index.
+      // In append mode, skip nodes that already exist (preserving existing entries).
+      // In replacement mode, all incoming nodes overwrite the index.
       e.data.nodes.forEach((node) => {
         nodeSet.add(node.id);
-        self.nodeLinkIndex[node.id] = node;
+        if (override || !self.nodeLinkIndex[node.id]) {
+          self.nodeLinkIndex[node.id] = node;
+        }
       });
 
-      // Filter links to include only those whose endpoints exist in the processed node set,
-      // and populate nodeLinkIndex with canonical link keys.
+      // Filter links and populate the index with canonical link keys.
       e.data.links = e.data.links.filter((link) => {
         if (nodeSet.has(link.source) && nodeSet.has(link.target)) {
           const key = `${link.source}~${link.target}`;
