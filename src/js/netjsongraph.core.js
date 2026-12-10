@@ -138,19 +138,23 @@ class NetJSONGraphCore {
             nodeSet.add(node.id);
             this.nodeLinkIndex[node.id] = node;
           });
-          JSONData.links = JSONData.links.filter((link) => {
-            if (nodeSet.has(link.source) && nodeSet.has(link.target)) {
-              const key = `${link.source}~${link.target}`;
-              this.nodeLinkIndex[key] = link;
-              return true;
-            }
-            if (!nodeSet.has(link.source)) {
-              console.warn(`Node ${link.source} does not exist!`);
-            } else {
-              console.warn(`Node ${link.target} does not exist!`);
-            }
-            return false;
-          });
+          // When dealDataByWorker is enabled, defer link filtering until after the Worker
+          // processes interface addresses, so links with interface endpoints are not lost.
+          if (!this.config.dealDataByWorker) {
+            JSONData.links = JSONData.links.filter((link) => {
+              if (nodeSet.has(link.source) && nodeSet.has(link.target)) {
+                const key = `${link.source}~${link.target}`;
+                this.nodeLinkIndex[key] = link;
+                return true;
+              }
+              if (!nodeSet.has(link.source)) {
+                console.warn(`Node ${link.source} does not exist!`);
+              } else {
+                console.warn(`Node ${link.target} does not exist!`);
+              }
+              return false;
+            });
+          }
         }
         this.config.prepareData.call(this, JSONData);
         this.data = JSONData;

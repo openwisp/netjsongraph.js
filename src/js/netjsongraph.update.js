@@ -162,6 +162,26 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
       console.error("Error in dealing JSONData!");
     });
     worker.addEventListener("message", (e) => {
+      // After Worker processes, rebuild nodeLinkIndex with canonical node and link entries.
+      // The Worker has converted interface addresses to canonical node IDs.
+      const nodeSet = new Set();
+      self.nodeLinkIndex = {};
+      e.data.nodes.forEach((node) => {
+        nodeSet.add(node.id);
+        self.nodeLinkIndex[node.id] = node;
+      });
+
+      // Filter links to include only those whose endpoints exist in the processed node set,
+      // and populate nodeLinkIndex with canonical link keys.
+      e.data.links = e.data.links.filter((link) => {
+        if (nodeSet.has(link.source) && nodeSet.has(link.target)) {
+          const key = `${link.source}~${link.target}`;
+          self.nodeLinkIndex[key] = link;
+          return true;
+        }
+        return false;
+      });
+
       if (callback) {
         callback();
       } else {

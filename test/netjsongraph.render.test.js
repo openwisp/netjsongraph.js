@@ -5,6 +5,10 @@ import NetJSONGraphGUI from "../src/js/netjsongraph.gui";
 import NetJSONGraphUtil from "../src/js/netjsongraph.util";
 import {addPolygonOverlays} from "../src/js/netjsongraph.geojson";
 
+// Import Worker functions and fixture for multiple interfaces tests
+const {dealJSONData} = require("../src/js/netjsonWorker");
+const multipleInterfacesFixture = require("../public/assets/data/netjson-multipleInterfaces.json");
+
 const createUpdateLabelVisibilityMock = () =>
   jest.fn((self, show) => new NetJSONGraphUtil().updateLabelVisibility(self, show));
 
@@ -482,6 +486,23 @@ describe("Test deal data by worker", () => {
         }),
       };
     }
+    if (url === "multipleInterfacesWorker.js") {
+      // Mock Worker that invokes actual dealJSONData on received data
+      return {
+        postMessage: jest.fn(function(data) {
+          // Store reference for callback
+          this.receivedData = data;
+        }),
+        onmessage: jest.fn(),
+        addEventListener: jest.fn(function(event, callback) {
+          if (event === "message") {
+            // Invoke actual dealJSONData on the posted data
+            const processed = dealJSONData(this.receivedData);
+            callback({data: processed});
+          }
+        }),
+      };
+    }
     return null;
   });
 
@@ -494,6 +515,197 @@ describe("Test deal data by worker", () => {
 
   test("Should set the data property using worker", () => {
     expect(graph.data).toEqual(eventData.data);
+  });
+
+  test("Test A: Actual Worker processing with real fixture", () => {
+    // Deep copy the fixture to avoid mutations
+    const fixtureData = JSON.parse(JSON.stringify(multipleInterfacesFixture));
+
+    // Process through actual dealJSONData function
+    const processed = dealJSONData(fixtureData);
+
+    // Assert all 6 nodes remain
+    expect(processed.nodes.length).toBe(6);
+
+    // Assert exactly 2 links remain after dedup and self-loop removal
+    expect(processed.links.length).toBe(2);
+
+    // Build set of link keys for verification
+    const linkKeys = new Set(
+      processed.links.map(link => `${link.source}~${link.target}`)
+    );
+
+    // Assert the exact canonical link pairs after deduplication and self-loop removal
+    expect(linkKeys.has("172.31.2.100~172.31.0.5")).toBe(true);
+    expect(linkKeys.has("172.31.0.5~172.31.1.100")).toBe(true);
+
+    // Verify no self-loops
+    processed.links.forEach(link => {
+      expect(link.source).not.toBe(link.target);
+    });
+  });
+
+  // Helper to create a mock Worker that processes interface-addressed data
+  function createMultipleInterfacesMockWorker(onMessageProcessed) {
+    return {
+      postMessage: jest.fn(function(data) {
+        this.receivedData = JSON.parse(JSON.stringify(data));
+      }),
+      onmessage: jest.fn(),
+      addEventListener: jest.fn(function(event, callback) {
+        if (event === "message") {
+          const processed = dealJSONData(this.receivedData);
+          callback({data: processed});
+          if (onMessageProcessed) {
+            onMessageProcessed();
+          }
+        }
+      }),
+    };
+  }
+
+  test("Test B: Real core render() flow with Worker and multiple interfaces fixture", async () => {
+    const graphMI = new NetJSONGraphCore("multipleInterfacesUrl");
+    graphMI.event = graphMI.utils.createEvent();
+
+    const originalWorker = window.Worker;
+    const originalFetch = window.fetch;
+
+    window.Worker = jest.fn((url) => {
+      if (url === "multipleInterfacesWorker.js") {
+        return createMultipleInterfacesMockWorker();
+      }
+      return originalWorker(url);
+    });
+
+    window.fetch = jest.fn((url) => {
+      if (url === "multipleInterfacesUrl") {
+        return Promise.resolve(multipleInterfacesFixture);
+      }
+      return originalFetch(url);
+    });
+
+    graphMI.setConfig({
+      dealDataByWorker: "multipleInterfacesWorker.js",
+      render: () => {},
+      prepareData: () => {},
+      afterUpdate: () => {},
+      onRender: () => {},
+      onReady: () => {},
+      onLoad: () => {},
+      onInit: () => {},
+      onUpdate: () => {},
+    });
+    graphMI.setUtils();
+
+    graphMI.render();
+
+    // Wait for async render/Worker processing to complete
+    return new Promise((resolve, reject) => {
+      const maxWait = 5000;
+      const startTime = Date.now();
+
+      const checkState = () => {
+        // Check if Worker was called and graph state reflects processing
+        if (
+          graphMI.data &&
+          graphMI.data.links &&
+          graphMI.nodeLinkIndex &&
+          graphMI.nodeLinkIndex["172.31.2.100~172.31.0.5"]
+        ) {
+          try {
+            expect(graphMI.nodeLinkIndex["172.31.2.100~172.31.0.5"]).toBeDefined();
+            expect(graphMI.nodeLinkIndex["172.31.0.5~172.31.1.100"]).toBeDefined();
+            expect(graphMI.data.links.length).toBe(2);
+            resolve();
+          } catch (error) {
+            reject(error);
+          } finally {
+            window.Worker = originalWorker;
+            window.fetch = originalFetch;
+          }
+        } else if (Date.now() - startTime > maxWait) {
+          window.Worker = originalWorker;
+          window.fetch = originalFetch;
+          reject(new Error("Test B: Graph state not updated after Worker processing within 5 seconds"));
+        } else {
+          setTimeout(checkState, 50);
+        }
+      };
+      checkState();
+    });
+  }, 15000);
+
+  test("Test D: Callback semantics with Worker and cloned data", () => {
+    const graphCB = new NetJSONGraphCore("test");
+    graphCB.event = graphCB.utils.createEvent();
+
+    let callbackInvoked = false;
+    let callbackObservedIndex = null;
+
+    const testCallback = jest.fn(() => {
+      callbackInvoked = true;
+      // Capture nodeLinkIndex state when callback executes
+      callbackObservedIndex = JSON.parse(JSON.stringify(graphCB.nodeLinkIndex));
+    });
+
+    const originalWorker = window.Worker;
+    window.Worker = jest.fn((url) => {
+      if (url === "multipleInterfacesWorker.js") {
+        return createMultipleInterfacesMockWorker();
+      }
+      return originalWorker(url);
+    });
+
+    graphCB.setConfig({
+      dealDataByWorker: "multipleInterfacesWorker.js",
+      render: () => {},
+      afterUpdate: () => {},
+      onRender: () => {},
+      onReady: () => {},
+      onLoad: () => {},
+      onInit: () => {},
+      onUpdate: () => {},
+    });
+    graphCB.setUtils();
+
+    // Set up initial state with fixture data
+    const fixtureData = JSON.parse(JSON.stringify(multipleInterfacesFixture));
+    graphCB.nodeLinkIndex = {};
+    fixtureData.nodes.forEach((node) => {
+      graphCB.nodeLinkIndex[node.id] = node;
+    });
+    graphCB.data = fixtureData;
+
+    // Call dealDataByWorker with callback
+    graphCB.utils.dealDataByWorker.call(
+      graphCB,
+      fixtureData,
+      "multipleInterfacesWorker.js",
+      testCallback
+    );
+
+    try {
+      // Verify callback was invoked
+      expect(testCallback).toHaveBeenCalled();
+      expect(callbackInvoked).toBe(true);
+
+      // Verify callback observed canonical link keys in nodeLinkIndex
+      expect(callbackObservedIndex["172.31.2.100~172.31.0.5"]).toBeDefined();
+      expect(callbackObservedIndex["172.31.0.5~172.31.1.100"]).toBeDefined();
+
+      // Verify callback observed correct number of canonical links
+      const canonicalLinkCount = Object.keys(callbackObservedIndex).filter(
+        key => key.includes("~")
+      ).length;
+      expect(canonicalLinkCount).toBe(2);
+
+      // Verify input was NOT mutated: original fixture still has 4 links
+      // This confirms Worker received a structured clone, not a reference
+      expect(fixtureData.links.length).toBe(4);
+    } finally {
+      window.Worker = originalWorker;
+    }
   });
 });
 

@@ -234,4 +234,6 @@ self.addEventListener("message", (e) => {
   close();
 });
 
-module.exports = {operations, dealJSONData};
+if (typeof module !== "undefined") {
+  module.exports = {operations, dealJSONData};
+}
