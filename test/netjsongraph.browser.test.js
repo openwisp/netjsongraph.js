@@ -709,11 +709,11 @@ describe("Chart Rendering Test", () => {
       if (!dom || !canvas) return done(false);
 
       const containerRect = dom.getBoundingClientRect();
-      const canvasRect = canvas.getBoundingClientRect();
+      const canvasRect = canvas.getBoundingClientRect();    
 
       const x = (canvasRect.right + containerRect.right) / 2;
-      const y = (canvasRect.bottom + containerRect.bottom) / 2;
-
+      const y = (canvasRect.bottom + containerRect.bottom) / 2;    
+    
       dom.dispatchEvent(new WheelEvent('wheel', {
         bubbles: true,
         clientX: x,
@@ -900,10 +900,7 @@ describe("Chart Rendering Test", () => {
           5000,
           "Hovering the polygon should show the same tooltip or label as a point",
         );
-        expect(await hoverState()).toEqual({
-          tooltip: width > 850,
-          label: width <= 850,
-        });
+        expect(await hoverState()).toEqual({tooltip: width > 850, label: width <= 850});
         await driver.actions().move({origin: container, x: 250, y: 0}).perform();
         await driver.wait(
           async () => {
@@ -1578,86 +1575,13 @@ describe("Chart Rendering Test", () => {
       5000,
       "Second point was not visible",
     );
-
-    const point = await driver.executeScript(
-      `
-      const series = window.map.echarts.getOption().series;
-      let seriesIndex = -1;
-      let pointData;
-      for (let i = 0; i < series.length; i++) {
-        if (series[i].type !== "scatter") continue;
-        pointData = series[i].data.find(
-          (item) => item.node && item.node.id === arguments[0] && !item.cluster,
-        );
-        if (pointData) {
-          seriesIndex = i;
-          break;
-        }
-      }
-      if (!pointData) throw new Error("Second point not found in scatter series");
-      const pixel = window.map.echarts.convertToPixel(
-        {seriesIndex},
-        pointData.value,
-      );
-      const rect = window.map.echarts.getDom().getBoundingClientRect();
-      return {x: rect.left + pixel[0], y: rect.top + pixel[1], seriesIndex};
-      `,
-      secondId,
-    );
-
     await driver
       .actions()
-      .move({origin: Origin.VIEWPORT, x: point.x, y: point.y})
+      .move({origin: container})
       .keyDown(Key.CONTROL)
       .click()
       .keyUp(Key.CONTROL)
       .perform();
-
-    // Fallback: Selenium canvas clicks may not trigger ECharts handlers on all browsers.
-    // Check if the second point is now highlighted; if not, invoke the handler programmatically.
-    await driver.sleep(50);
-    const isSecondPointHighlighted = await driver.executeScript(
-      `
-      return window.map.activeHighlightedElements.some(
-        (item) => item.key === "node:" + arguments[0]
-      );
-      `,
-      secondId,
-    );
-
-    if (!isSecondPointHighlighted) {
-      await driver.executeScript(
-        `
-        const series = window.map.echarts.getOption().series;
-        const seriesIndex = arguments[0];
-        const pointData = series[seriesIndex].data.find(
-          (item) => item.node && item.node.id === arguments[1] && !item.cluster,
-        );
-        if (pointData) {
-          const dataIndex = series[seriesIndex].data.indexOf(pointData);
-          const params = {
-            type: "click",
-            seriesIndex: seriesIndex,
-            seriesType: "scatter",
-            dataIndex: dataIndex,
-            data: pointData,
-            event: {
-              event: {
-                ctrlKey: true,
-                type: "click"
-              }
-            },
-            componentSubType: "scatter"
-          };
-          window.map.echartsClickHandler(params);
-          window.map.leaflet.fire("click");
-        }
-        `,
-        point.seriesIndex,
-        secondId,
-      );
-    }
-
     await driver.wait(
       () => driver.executeScript("return Boolean(window.map.leaflet.currentPopup);"),
       5000,
@@ -1717,12 +1641,7 @@ describe("Chart Rendering Test", () => {
         .actions()
         .insert(
           finger,
-          finger.move({
-            origin: Origin.VIEWPORT,
-            x: point.x,
-            y: point.y,
-            duration: 0,
-          }),
+          finger.move({origin: Origin.VIEWPORT, x: point.x, y: point.y, duration: 0}),
           finger.press(),
           finger.release(),
         )
