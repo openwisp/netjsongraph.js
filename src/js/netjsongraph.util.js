@@ -1662,6 +1662,16 @@ class NetJSONGraphUtil {
       return;
     }
     this.nodeLinkIndex[id].properties.location = location;
+
+    // Keep the cached node used for link coordinates in sync.
+    const flatNode = this.data?.flatNodes?.[id];
+    if (flatNode) {
+      flatNode.location = location;
+      if (flatNode.properties) {
+        flatNode.properties.location = location;
+      }
+    }
+
     this.echarts.setOption({
       series: options.series,
     });
@@ -1712,36 +1722,6 @@ class NetJSONGraphUtil {
       return;
     }
     self.el.classList.toggle("njg-hide-tooltip", !visible);
-  }
-
-  /**
-   * @function
-   * @name deduplicateNodesById
-   * Deduplicates an array of nodes based on their 'id' property.
-   * Keeps the first occurrence of each ID and logs a warning for duplicates.
-   * Nodes with a falsy 'id' (undefined, null, false, 0, NaN, empty string) are kept.
-   * Semantics are identical to the Worker-side implementation in netjsonWorker.js.
-   *
-   * @param  {array}  nodes   The array of node objects to deduplicate
-   * @returns {array}         A new array containing nodes with unique IDs
-   */
-  deduplicateNodesById(nodes) {
-    const uniqueNodes = [];
-    const nodeIds = new Set();
-    nodes.forEach((node) => {
-      if (node.id) {
-        if (nodeIds.has(node.id)) {
-          console.warn(`Duplicate node ID detected and skipped: ${node.id}`);
-        } else {
-          nodeIds.add(node.id);
-          uniqueNodes.push(node);
-        }
-      } else {
-        // Keep nodes with falsy (or missing) IDs
-        uniqueNodes.push(node);
-      }
-    });
-    return uniqueNodes;
   }
 
   /**

@@ -976,14 +976,6 @@ class NetJSONGraphRender {
     // modify this.data
     self.utils.mergeData(JSONData, self);
 
-    // Ensure nodes are unique by ID using the utility function
-    if (self.data.nodes && self.data.nodes.length > 0) {
-      self.data.nodes = self.utils.deduplicateNodesById(self.data.nodes);
-    }
-
-    // Synchronize nodeLinkIndex with actual graph objects after deduplication
-    self.utils.synchronizeNodeLinkIndex(self);
-
     // `graph` render can't append data. So we have to merge the data and re-render.
     self.utils.render();
 

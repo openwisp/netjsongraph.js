@@ -150,17 +150,6 @@ export const captureConsoleErrors = async (driver) => {
     if (msg.includes("favicon.ico")) {
       return true;
     }
-    // BFCache (back-forward cache) lifecycle message from Chrome internals.
-    // Not an application error; unrelated to WebSocket or network issues.
-    if (msg.includes("discarding_bfcache_client")) {
-      return true;
-    }
-    if (
-      msg.includes("WebSocket connection") &&
-      msg.includes("Page entered Back-Forward Cache")
-    ) {
-      return true;
-    }
     if (!msg.includes("503")) {
       return false;
     }

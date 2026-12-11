@@ -513,8 +513,14 @@ describe("Test move Node in Real Time", () => {
       })),
       setOption: jest.fn(),
     };
+    const flatNode = JSON.parse(JSON.stringify(node));
     const mapContext = {
       echarts,
+      data: {
+        flatNodes: {
+          [node.id]: flatNode,
+        },
+      },
       nodeLinkIndex: {
         [node.id]: node,
       },
@@ -533,6 +539,8 @@ describe("Test move Node in Real Time", () => {
     expect(updated.node.location).toEqual(newLocation);
     expect(updated.node.properties.location).toEqual(newLocation);
     expect(updated.value).toEqual([newLocation.lng, newLocation.lat]);
+    expect(flatNode.location).toEqual(newLocation);
+    expect(flatNode.properties.location).toEqual(newLocation);
   });
 });
 

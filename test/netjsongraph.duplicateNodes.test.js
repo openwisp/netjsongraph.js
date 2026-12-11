@@ -1,6 +1,5 @@
 const {dealJSONData, operations} = require("../src/js/netjsonWorker");
 const NetJSONGraphRender = require("../src/js/netjsongraph.render").default;
-const NetJSONGraphUtil = require("../src/js/netjsongraph.util").default;
 
 // Test data for duplicate node handling
 const duplicateNodeTestData = new Map([
@@ -86,38 +85,6 @@ const duplicateNodeTestData = new Map([
       },
     },
   ],
-  [
-    // key: Data for addData deduplication test
-    "addDataDeduplication",
-    // value: Test data
-    {
-      corruptData: {
-        nodes: [
-          {
-            id: "test1",
-            label: "Test Node 1",
-          },
-          {
-            id: "test1",
-            label: "Test Node 1 Duplicate",
-          },
-          {
-            id: "node2",
-            label: "Node 2",
-          },
-        ],
-        links: [],
-      },
-      newData: {
-        nodes: [],
-        links: [],
-      },
-      expected: {
-        finalNodeCount: 2,
-        test1Count: 1,
-      },
-    },
-  ],
 ]);
 
 // Mock required dependencies
@@ -194,44 +161,5 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
     // Verify total node and link counts
     expect(self.data.nodes.length).toBe(expected.finalNodeCount);
     expect(self.data.links.length).toBe(expected.finalLinkCount);
-  });
-
-  test("addData should apply extra deduplication safeguard", () => {
-    // Get test data
-    const testCase = duplicateNodeTestData.get("addDataDeduplication");
-    const {corruptData} = testCase;
-    const {newData} = testCase;
-    const {expected} = testCase;
-
-    // Create an instance of NetJSONGraphRender
-    const netJSONGraphRender = new NetJSONGraphRender();
-
-    // Mock the render function
-    netJSONGraphRender.render = jest.fn();
-
-    // Mock self object with corrupt initial data
-    const self = {
-      data: JSON.parse(JSON.stringify(corruptData)),
-      utils: {
-        mergeData: netJSONGraphRender.mergeData,
-        render: jest.fn(),
-        deduplicateNodesById: operations.deduplicateNodesById,
-        synchronizeNodeLinkIndex: new NetJSONGraphUtil().synchronizeNodeLinkIndex,
-      },
-      config: {
-        afterUpdate: jest.fn(),
-      },
-    };
-
-    // Call the addData function with our mock self and new data
-    netJSONGraphRender.addData(newData, self);
-
-    // Verify that the duplicate node was removed by the safeguard
-    expect(self.data.nodes.filter((node) => node.id === "test1").length).toBe(
-      expected.test1Count,
-    );
-
-    // Verify total node count
-    expect(self.data.nodes.length).toBe(expected.finalNodeCount);
   });
 });
