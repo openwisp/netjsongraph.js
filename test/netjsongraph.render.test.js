@@ -1687,6 +1687,59 @@ describe("generateMapOption - node processing and dynamic styling", () => {
       },
     };
   });
+
+  test("uses updated flat node locations for link coordinates after node movement", () => {
+    const render = new NetJSONGraphRender();
+    const util = new NetJSONGraphUtil();
+    const source = {
+      id: "source",
+      properties: {location: {lat: 10, lng: 20}},
+    };
+    const target = {
+      id: "target",
+      properties: {location: {lat: 30, lng: 40}},
+    };
+    const link = {source: "source", target: "target"};
+    const flatNodes = {
+      source: JSON.parse(JSON.stringify(source)),
+      target: JSON.parse(JSON.stringify(target)),
+    };
+    const newLocation = {lat: 11, lng: 21};
+
+    self.utils.fastDeepCopy = (value) => JSON.parse(JSON.stringify(value));
+    self.data = {flatNodes};
+    self.nodeLinkIndex = {source, target};
+    self.echarts = {
+      getOption: jest.fn(() => ({
+        series: [
+          {
+            type: "scatter",
+            data: [
+              {
+                node: source,
+                value: [source.properties.location.lng, source.properties.location.lat],
+              },
+            ],
+          },
+        ],
+      })),
+      setOption: jest.fn(),
+    };
+
+    util.moveNodeInRealTime.call(self, "source", newLocation);
+
+    const option = render.generateMapOption(
+      {nodes: [source, target], links: [link], flatNodes},
+      self,
+    );
+    const linkSeries = option.series.find((series) => series.type === "lines");
+
+    expect(linkSeries.data[0].coords).toEqual([
+      [newLocation.lng, newLocation.lat],
+      [40, 30],
+    ]);
+  });
+
   describe("color function", () => {
     test("cluster color", () => {
       const render = new NetJSONGraphRender();

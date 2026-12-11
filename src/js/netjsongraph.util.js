@@ -1587,9 +1587,7 @@ class NetJSONGraphUtil {
       // The node may be left from data that has been replaced since, its index
       // then points to another feature
       if (feature && self.polygonNodes?.get(feature)?.id === node.id) {
-        self.config.onClickElement.call(self, "Feature", {
-          ...feature.properties,
-        });
+        self.config.onClickElement.call(self, "Feature", {...feature.properties});
       } else {
         self.config.onClickElement.call(self, source && target ? "link" : "node", node);
       }
