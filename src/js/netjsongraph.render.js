@@ -999,14 +999,14 @@ class NetJSONGraphRender {
     // Create a set of existing node IDs for efficient lookup
     const existingNodeIds = new Set();
     self.data.nodes.forEach((node) => {
-      if (node.id) {
+      if (node.id !== undefined && node.id !== null) {
         existingNodeIds.add(node.id);
       }
     });
 
     // Filter incoming nodes: keep nodes without IDs or with new IDs
     const newNodes = JSONData.nodes.filter((node) => {
-      if (!node.id) {
+      if (node.id === undefined || node.id === null) {
         return true;
       }
       if (existingNodeIds.has(node.id)) {

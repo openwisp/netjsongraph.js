@@ -162,4 +162,48 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
     expect(self.data.nodes.length).toBe(expected.finalNodeCount);
     expect(self.data.links.length).toBe(expected.finalLinkCount);
   });
+
+  test("mergeData preserves the existing node when ID 0 is duplicated", () => {
+    const render = new NetJSONGraphRender();
+    const originalNode = {id: 0, label: "Original"};
+
+    const self = {
+      data: {nodes: [originalNode], links: []},
+    };
+
+    render.mergeData(
+      {
+        nodes: [
+          {id: 0, label: "Duplicate"},
+          {id: 1, label: "New"},
+        ],
+        links: [],
+      },
+      self,
+    );
+
+    expect(self.data.nodes).toHaveLength(2);
+    expect(self.data.nodes.find((node) => node.id === 0)).toBe(originalNode);
+    expect(self.data.nodes.find((node) => node.id === 0).label).toBe("Original");
+    expect(self.data.nodes.find((node) => node.id === 1).label).toBe("New");
+  });
+
+  test("mergeData accepts a new node with ID 0", () => {
+    const render = new NetJSONGraphRender();
+
+    const self = {
+      data: {nodes: [{id: "existing"}], links: []},
+    };
+
+    render.mergeData(
+      {
+        nodes: [{id: 0, label: "Zero ID"}],
+        links: [],
+      },
+      self,
+    );
+
+    expect(self.data.nodes.filter((node) => node.id === 0)).toHaveLength(1);
+    expect(self.data.nodes.find((node) => node.id === 0).label).toBe("Zero ID");
+  });
 });
