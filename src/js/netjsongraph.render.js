@@ -818,6 +818,15 @@ class NetJSONGraphRender {
           nodes: JSONData.nodes.concat(nodes),
           links: JSONData.links.concat(links),
         };
+
+        // Rebuild flatNodes after bounding-box loading so newly added
+        // nodes are available when resolving link endpoints.
+        JSONData.flatNodes = {};
+        JSONData.nodes.forEach((node) => {
+          if (node.properties) {
+            JSONData.flatNodes[node.id] = self.utils.fastDeepCopy(node);
+          }
+        });
         if (typeof self.utils.clearHighlight === "function") {
           self.utils.clearHighlight.call(self);
         }

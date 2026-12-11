@@ -2498,7 +2498,15 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
         generateMapOption: jest.fn(() => ({series: [{data: []}]})),
         echartsSetOption: jest.fn((opt) => mockSelf.echarts.setOption(opt)),
         deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
-        getBBoxData: jest.fn(() => Promise.resolve({nodes: [{id: "n1"}], links: []})),
+        getBBoxData: jest.fn(() =>
+          Promise.resolve({
+            nodes: [
+              {id: "B", properties: {location: {lat: 10, lng: 20}}},
+              {id: "C", properties: {location: {lat: 30, lng: 40}}},
+            ],
+            links: [{source: "B", target: "C"}],
+          }),
+        ),
         fastDeepCopy: jest.fn((obj) => JSON.parse(JSON.stringify(obj))),
         parseUrlFragments: jest.fn(),
         setupHashChangeHandler: jest.fn(),
@@ -2543,8 +2551,21 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
     // After data merge, echarts.setOption should be invoked once more for the update
     // Total: 2 (initial render) + 1 (moveend update) = 3
     expect(mockSelf.echarts.setOption).toHaveBeenCalledTimes(3);
-    // Data should now include the fetched node
-    expect(mockSelf.data.nodes.some((n) => n.id === "n1")).toBe(true);
+    // Both fetched link endpoints should be present in the rebuilt cache.
+    expect(mockSelf.data.flatNodes.B.properties.location).toEqual({
+      lat: 10,
+      lng: 20,
+    });
+    expect(mockSelf.data.flatNodes.C.properties.location).toEqual({
+      lat: 30,
+      lng: 40,
+    });
+
+    // The B-C link should reach map option generation with both endpoints cached.
+    const [updatedData] = mockSelf.utils.generateMapOption.mock.calls.slice(-1)[0];
+    expect(updatedData.links).toContainEqual({source: "B", target: "C"});
+    expect(updatedData.flatNodes).toHaveProperty("B");
+    expect(updatedData.flatNodes).toHaveProperty("C");
   });
 });
 
