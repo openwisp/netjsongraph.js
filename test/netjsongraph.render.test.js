@@ -2125,7 +2125,7 @@ describe("Test clustering", () => {
       location: {lat: 30, lng: 40},
       properties: {location: {lat: 30, lng: 40}},
     };
-    const JSONData = {
+    const mapData = {
       nodes: [movedNode],
       links: [{source: "A", target: "B"}],
       flatNodes: {
@@ -2147,7 +2147,7 @@ describe("Test clustering", () => {
     };
     const mockSelf = {
       el: {classList: {add: jest.fn()}},
-      data: JSONData,
+      data: mapData,
       hasMoreData: false,
       bboxData: {nodes: [], links: []},
       config: {
@@ -2190,13 +2190,13 @@ describe("Test clustering", () => {
       },
     };
 
-    render.mapRender(JSONData, mockSelf);
+    render.mapRender(mapData, mockSelf);
 
-    expect(JSONData.flatNodes.A.properties.location).toEqual({
+    expect(mapData.flatNodes.A.properties.location).toEqual({
       lat: 12.5,
       lng: 22.5,
     });
-    expect(JSONData.flatNodes.B.properties.location).toEqual({
+    expect(mapData.flatNodes.B.properties.location).toEqual({
       lat: 30,
       lng: 40,
     });
@@ -2213,11 +2213,11 @@ describe("Test clustering", () => {
     });
     zoomEndHandler();
 
-    expect(JSONData.flatNodes.A.properties.location).toEqual({
+    expect(mapData.flatNodes.A.properties.location).toEqual({
       lat: 15,
       lng: 25,
     });
-    expect(JSONData.flatNodes.B.properties.location).toEqual({
+    expect(mapData.flatNodes.B.properties.location).toEqual({
       lat: 30,
       lng: 40,
     });
@@ -4060,5 +4060,109 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
     expect(ids).toHaveLength(2);
     expect(drawn.map((id) => `polygon_${id}`)).toEqual(ids);
     ids.forEach((id) => expect(map.nodeLinkIndex[id]).toBeDefined());
+  });
+
+  test("Worker preserves endpoint ID 0 and distinct pairs through JSONDataUpdate", async () => {
+    const OriginalWorker = window.Worker;
+    class MockBundledWorker {
+      constructor() {
+        this.onmessage = null;
+      }
+
+      postMessage(msg) {
+        if (this.onmessage) {
+          this.onmessage({data: dealJSONData(msg)});
+        }
+      }
+
+      terminate() {}
+    }
+    window.Worker = MockBundledWorker;
+    try {
+      const workerGraph = new NetJSONGraphCore({
+        nodes: [{id: "init"}],
+        links: [],
+      });
+      workerGraph.setConfig({
+        dealDataByWorker: true,
+        render: jest.fn(),
+        afterUpdate: jest.fn(),
+        onLoad: jest.fn(),
+        onReady: jest.fn(),
+        onRender: jest.fn(),
+      });
+      workerGraph.setUtils();
+      workerGraph.nodeLinkIndex = {init: workerGraph.data.nodes[0]};
+
+      await workerGraph.utils.JSONDataUpdate(
+        {
+          type: "NetworkGraph",
+          nodes: [
+            {id: 0},
+            {id: "other"},
+            {id: "1"},
+            {id: "23"},
+            {id: "12"},
+            {id: "3"},
+          ],
+          links: [
+            {source: 0, target: "other"},
+            {source: "1", target: "23"},
+            {source: "12", target: "3"},
+          ],
+        },
+        true,
+      );
+      expect(workerGraph.data.links).toEqual([
+        {source: 0, target: "other"},
+        {source: "1", target: "23"},
+        {source: "12", target: "3"},
+      ]);
+
+      await workerGraph.utils.JSONDataUpdate(
+        {
+          type: "NetworkGraph",
+          nodes: [{id: "extra"}],
+          links: [{source: 0, target: "extra"}],
+        },
+        false,
+      );
+      expect(workerGraph.data.links).toEqual(
+        expect.arrayContaining([
+          {source: 0, target: "other"},
+          {source: 0, target: "extra"},
+        ]),
+      );
+    } finally {
+      window.Worker = OriginalWorker;
+    }
+  });
+
+  test("mergeData preserves existing flatNodes entries during graph-mode appends", () => {
+    const mergeGraph = new NetJSONGraphCore({
+      nodes: [{id: "A"}, {id: "B"}],
+      links: [{source: "A", target: "B"}],
+    });
+    mergeGraph.data.flatNodes = {
+      A: {id: "A", properties: {location: {lat: 1, lng: 2}}},
+      B: {id: "B", properties: {location: {lat: 3, lng: 4}}},
+    };
+    mergeGraph.utils.mergeData(
+      {
+        nodes: [{id: "C"}, {id: "D"}],
+        links: [{source: "C", target: "D"}],
+        flatNodes: {
+          C: {id: "C", properties: {location: {lat: 5, lng: 6}}},
+          D: {id: "D", properties: {location: {lat: 7, lng: 8}}},
+        },
+      },
+      mergeGraph,
+    );
+    expect(Object.keys(mergeGraph.data.flatNodes)).toEqual([
+      "C",
+      "D",
+      "A",
+      "B",
+    ]);
   });
 });

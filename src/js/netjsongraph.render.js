@@ -1080,11 +1080,20 @@ class NetJSONGraphRender {
     // Ensure incoming links array exists
     const incomingLinks = JSONData.links || [];
     const links = self.data.links.concat(incomingLinks);
+    const mergedFlatNodes =
+      self.data.flatNodes || JSONData.flatNodes
+        ? {...(JSONData.flatNodes || {}), ...(self.data.flatNodes || {})}
+        : undefined;
 
-    Object.assign(self.data, JSONData, {
-      nodes,
-      links,
-    });
+    Object.assign(
+      self.data,
+      JSONData,
+      {
+        nodes,
+        links,
+      },
+      mergedFlatNodes ? {flatNodes: mergedFlatNodes} : {},
+    );
   }
 }
 
