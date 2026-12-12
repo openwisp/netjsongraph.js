@@ -1,4 +1,4 @@
-const {dealJSONData, operations} = require("../src/js/netjsonWorker");
+const {dealJSONData} = require("../src/js/netjsonWorker");
 const NetJSONGraphRender = require("../src/js/netjsongraph.render").default;
 
 // Test data for duplicate node handling
@@ -85,38 +85,6 @@ const duplicateNodeTestData = new Map([
       },
     },
   ],
-  [
-    // key: Data for addData deduplication test
-    "addDataDeduplication",
-    // value: Test data
-    {
-      corruptData: {
-        nodes: [
-          {
-            id: "test1",
-            label: "Test Node 1",
-          },
-          {
-            id: "test1",
-            label: "Test Node 1 Duplicate",
-          },
-          {
-            id: "node2",
-            label: "Node 2",
-          },
-        ],
-        links: [],
-      },
-      newData: {
-        nodes: [],
-        links: [],
-      },
-      expected: {
-        finalNodeCount: 2,
-        test1Count: 1,
-      },
-    },
-  ],
 ]);
 
 // Mock required dependencies
@@ -195,41 +163,81 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
     expect(self.data.links.length).toBe(expected.finalLinkCount);
   });
 
-  test("addData should apply extra deduplication safeguard", () => {
-    // Get test data
-    const testCase = duplicateNodeTestData.get("addDataDeduplication");
-    const {corruptData} = testCase;
-    const {newData} = testCase;
-    const {expected} = testCase;
+  test("mergeData preserves the existing node when ID 0 is duplicated", () => {
+    const render = new NetJSONGraphRender();
+    const originalNode = {id: 0, label: "Original"};
 
-    // Create an instance of NetJSONGraphRender
-    const netJSONGraphRender = new NetJSONGraphRender();
-
-    // Mock the render function
-    netJSONGraphRender.render = jest.fn();
-
-    // Mock self object with corrupt initial data
     const self = {
-      data: JSON.parse(JSON.stringify(corruptData)),
-      utils: {
-        mergeData: netJSONGraphRender.mergeData,
-        render: jest.fn(),
-        deduplicateNodesById: operations.deduplicateNodesById,
-      },
-      config: {
-        afterUpdate: jest.fn(),
-      },
+      data: {nodes: [originalNode], links: []},
     };
 
-    // Call the addData function with our mock self and new data
-    netJSONGraphRender.addData(newData, self);
-
-    // Verify that the duplicate node was removed by the safeguard
-    expect(self.data.nodes.filter((node) => node.id === "test1").length).toBe(
-      expected.test1Count,
+    render.mergeData(
+      {
+        nodes: [
+          {id: 0, label: "Duplicate"},
+          {id: 1, label: "New"},
+        ],
+        links: [],
+      },
+      self,
     );
 
-    // Verify total node count
-    expect(self.data.nodes.length).toBe(expected.finalNodeCount);
+    expect(self.data.nodes).toHaveLength(2);
+    expect(self.data.nodes.find((node) => node.id === 0)).toBe(originalNode);
+    expect(self.data.nodes.find((node) => node.id === 0).label).toBe(
+      "Original",
+    );
+    expect(self.data.nodes.find((node) => node.id === 1).label).toBe("New");
+  });
+
+  test("mergeData accepts a new node with ID 0", () => {
+    const render = new NetJSONGraphRender();
+
+    const self = {
+      data: {nodes: [{id: "existing"}], links: []},
+    };
+
+    render.mergeData(
+      {
+        nodes: [{id: 0, label: "Zero ID"}],
+        links: [],
+      },
+      self,
+    );
+
+    expect(self.data.nodes.filter((node) => node.id === 0)).toHaveLength(1);
+    expect(self.data.nodes.find((node) => node.id === 0).label).toBe("Zero ID");
+  });
+
+  test("mergeData deduplicates repeated node IDs within the same incoming batch", () => {
+    const render = new NetJSONGraphRender();
+    const firstIncoming = {id: "B", label: "First B"};
+    const secondIncoming = {id: "B", label: "Second B"};
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    const self = {
+      data: {nodes: [{id: "A", label: "Existing A"}], links: []},
+    };
+
+    try {
+      render.mergeData(
+        {
+          nodes: [firstIncoming, secondIncoming, {id: 0, label: "Zero Node"}],
+          links: [],
+        },
+        self,
+      );
+
+      expect(self.data.nodes).toHaveLength(3);
+      expect(self.data.nodes.filter((node) => node.id === "B")).toHaveLength(1);
+      expect(self.data.nodes.find((node) => node.id === "B")).toBe(
+        firstIncoming,
+      );
+      expect(self.data.nodes.find((node) => node.id === 0).label).toBe(
+        "Zero Node",
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

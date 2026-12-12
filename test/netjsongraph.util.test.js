@@ -71,9 +71,21 @@ describe("makeCluster cluster separation logic", () => {
 
   test("polygon nodes are clustered together with point nodes", () => {
     const nodes = [
-      {id: "point", location: {lat: 1, lng: 1}, properties: {_featureType: "Point"}},
-      {id: "area", location: {lat: 1, lng: 1}, properties: {_featureType: "Polygon"}},
-      {id: "far", location: {lat: 5, lng: 5}, properties: {_featureType: "Polygon"}},
+      {
+        id: "point",
+        location: {lat: 1, lng: 1},
+        properties: {_featureType: "Point"},
+      },
+      {
+        id: "area",
+        location: {lat: 1, lng: 1},
+        properties: {_featureType: "Polygon"},
+      },
+      {
+        id: "far",
+        location: {lat: 5, lng: 5},
+        properties: {_featureType: "Polygon"},
+      },
       {
         id: "line",
         location: {lat: 1, lng: 1},
@@ -97,8 +109,16 @@ describe("makeCluster cluster separation logic", () => {
       properties: {_featureType: featureType},
     });
     const clustered = () => [
-      {id: "1", location: {lat: 1, lng: 1}, properties: {_featureType: "Point"}},
-      {id: "2", location: {lat: 1, lng: 1}, properties: {_featureType: "Point"}},
+      {
+        id: "1",
+        location: {lat: 1, lng: 1},
+        properties: {_featureType: "Point"},
+      },
+      {
+        id: "2",
+        location: {lat: 1, lng: 1},
+        properties: {_featureType: "Point"},
+      },
     ];
     const util = new NetJSONGraphUtil();
     const area = near("Polygon");
@@ -236,9 +256,12 @@ describe("Test URL fragment utilities", () => {
   });
 
   test("Test parseUrlFragments parses multiple fragments and decodes values", () => {
-    window.location.hash = "#id=geoMap&nodeId=abc%3A123;id=indoorMap&nodeId=indoorNode";
+    window.location.hash =
+      "#id=geoMap&nodeId=abc%3A123;id=indoorMap&nodeId=indoorNode";
     const fragments = utils.parseUrlFragments();
-    expect(Object.keys(fragments).sort()).toEqual(["geoMap", "indoorMap"].sort());
+    expect(Object.keys(fragments).sort()).toEqual(
+      ["geoMap", "indoorMap"].sort(),
+    );
     expect(fragments.geoMap.get("nodeId")).toBe("abc:123");
     expect(fragments.indoorMap.get("nodeId")).toBe("indoorNode");
   });
@@ -296,7 +319,9 @@ describe("Test URL fragment utilities", () => {
       nodeLinkIndex: {[nodes[0].id]: nodes[0]},
     };
     utils.addActionToUrl(self, {seriesType: "scatter", data: {node: nodes[0]}});
-    expect(utils.parseUrlFragments().geoMap.get("nodeId")).toBe("polygon_area1");
+    expect(utils.parseUrlFragments().geoMap.get("nodeId")).toBe(
+      "polygon_area1",
+    );
   });
 
   test("Test addActionToUrl adds a new fragment with nodeId for a link", () => {
@@ -396,7 +421,10 @@ describe("Test URL fragment utilities", () => {
       location: {lat: 1, lng: 1},
       properties: {_featureType: "Polygon", _featureIndex: 1, name: "Area"},
     };
-    const features = [{properties: {name: "Point"}}, {properties: {name: "Area"}}];
+    const features = [
+      {properties: {name: "Point"}},
+      {properties: {name: "Area"}},
+    ];
     const self = {
       config: {
         render: "map",
@@ -513,8 +541,14 @@ describe("Test move Node in Real Time", () => {
       })),
       setOption: jest.fn(),
     };
+    const flatNode = JSON.parse(JSON.stringify(node));
     const mapContext = {
       echarts,
+      data: {
+        flatNodes: {
+          [node.id]: flatNode,
+        },
+      },
       nodeLinkIndex: {
         [node.id]: node,
       },
@@ -533,6 +567,8 @@ describe("Test move Node in Real Time", () => {
     expect(updated.node.location).toEqual(newLocation);
     expect(updated.node.properties.location).toEqual(newLocation);
     expect(updated.value).toEqual([newLocation.lng, newLocation.lat]);
+    expect(flatNode.location).toEqual(newLocation);
+    expect(flatNode.properties.location).toEqual(newLocation);
   });
 });
 
@@ -837,7 +873,11 @@ describe("Test removeUrlFragment with paramName argument", () => {
     util.updateUrlFragments = jest.fn();
     util.removeUrlFragment.call(util, "geoMap", "nodeId");
     // After deletion, only `id` would remain → entire entry should be gone.
-    expect(util.updateUrlFragments).toHaveBeenCalledWith({}, {id: "geoMap"}, true);
+    expect(util.updateUrlFragments).toHaveBeenCalledWith(
+      {},
+      {id: "geoMap"},
+      true,
+    );
   });
 
   test("removeUrlFragment keeps an id-only fragment when preserveFragment is true", () => {
@@ -865,7 +905,11 @@ describe("Test removeUrlFragment with paramName argument", () => {
     }));
     util.updateUrlFragments = jest.fn();
     util.removeUrlFragment.call(util, "indoorMap", null, false, false);
-    expect(util.updateUrlFragments).toHaveBeenCalledWith({}, {id: "indoorMap"}, false);
+    expect(util.updateUrlFragments).toHaveBeenCalledWith(
+      {},
+      {id: "indoorMap"},
+      false,
+    );
   });
 });
 
@@ -1242,7 +1286,9 @@ describe("Test updateLabelVisibility utility method", () => {
         getZoom: jest.fn(() => 5),
       },
     };
-    const consoleWarnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const consoleWarnSpy = jest
+      .spyOn(console, "warn")
+      .mockImplementation(() => {});
     util.updateLabelVisibility.call(util, mockSelf, true);
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "updateLabelVisibility: ECharts instance not ready",

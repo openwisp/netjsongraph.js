@@ -1,6 +1,9 @@
 /* eslint-disable no-underscore-dangle */
 import KDBush from "kdbush";
-import {geojsonToNetjson as convertGeojson, isPolygon} from "./netjsongraph.geojson";
+import {
+  geojsonToNetjson as convertGeojson,
+  isPolygon,
+} from "./netjsongraph.geojson";
 
 /**
  * @class
@@ -123,7 +126,10 @@ class NetJSONGraphUtil {
       dateParseArr[1] % 400 === 0;
     const limitBoundaries = new Map([
       ["dateMonth", 12],
-      ["dateDay", [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]],
+      [
+        "dateDay",
+        [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+      ],
       ["dateHour", 24],
     ]);
 
@@ -138,7 +144,8 @@ class NetJSONGraphUtil {
         dateNumberObject[dateNumberFields[i - 1]] += carry;
         break;
       } else if (dateNumberFields[i - 1] === "dateDay") {
-        limitBoundary = limitBoundaries.get("dateDay")[dateNumberObject.dateMonth - 1];
+        limitBoundary =
+          limitBoundaries.get("dateDay")[dateNumberObject.dateMonth - 1];
       } else {
         limitBoundary = limitBoundaries.get(dateNumberFields[i - 1]);
       }
@@ -239,7 +246,9 @@ class NetJSONGraphUtil {
   isNetJSON(param) {
     if (param.nodes && param.links) {
       return (
-        this.isObject(param) && this.isArray(param.nodes) && this.isArray(param.links)
+        this.isObject(param) &&
+        this.isArray(param.nodes) &&
+        this.isArray(param.links)
       );
     }
 
@@ -365,7 +374,8 @@ class NetJSONGraphUtil {
     // 1. Project all nodes to screen (pixel) coordinates for spatial clustering
     nodes.forEach((node) => {
       // Normalize location reference (GeoJSON may store it under properties.location)
-      const loc = (node.properties && node.properties.location) || node.location;
+      const loc =
+        (node.properties && node.properties.location) || node.location;
       if (!loc || loc.lat === undefined || loc.lng === undefined) {
         return; // Skip nodes without valid coordinates
       }
@@ -530,7 +540,8 @@ class NetJSONGraphUtil {
               basePoint.y + separationPx * Math.sin(angle),
             ];
             // Convert back to lat/lng for display
-            const offsetLatLng = self.leaflet.containerPointToLatLng(offsetPoint);
+            const offsetLatLng =
+              self.leaflet.containerPointToLatLng(offsetPoint);
             centroidLng = offsetLatLng.lng;
             centroidLat = offsetLatLng.lat;
           }
@@ -547,7 +558,8 @@ class NetJSONGraphUtil {
           if (self.config.clusteringAttribute) {
             const category = self.config.nodeCategories.find(
               (cat) =>
-                cat.name === groupNodes[0].properties[self.config.clusteringAttribute],
+                cat.name ===
+                groupNodes[0].properties[self.config.clusteringAttribute],
             );
             if (category) {
               cluster.itemStyle = {
@@ -570,7 +582,10 @@ class NetJSONGraphUtil {
 
     // Only keep links between non-clustered nodes
     links.forEach((link) => {
-      if (nodeMap.get(link.source) === null && nodeMap.get(link.target) === null) {
+      if (
+        nodeMap.get(link.source) === null &&
+        nodeMap.get(link.target) === null
+      ) {
         nonClusterLinks.push(link);
       }
     });
@@ -811,7 +826,8 @@ class NetJSONGraphUtil {
     // Decide which object is the primary source for the sidebar:
     // 1) If the render pipeline attached a `_source` snapshot, prefer that.
     // 2) Otherwise, fallback to the standard `node` object (including `properties`).
-    const source = node._source && this.isObject(node._source) ? node._source : node;
+    const source =
+      node._source && this.isObject(node._source) ? node._source : node;
 
     // Copy top-level fields from the source, excluding internals and fields we normalize separately.
     Object.keys(source).forEach((key) => {
@@ -835,7 +851,11 @@ class NetJSONGraphUtil {
     // dataset-specific keys show up automatically. Nested structures are preserved.
     if (source.properties && this.isObject(source.properties)) {
       Object.keys(source.properties).forEach((key) => {
-        if (key === "clients" || key === "_featureIndex" || key === "_featureType") {
+        if (
+          key === "clients" ||
+          key === "_featureIndex" ||
+          key === "_featureType"
+        ) {
           return;
         }
         const val = normalizeValue(key, source.properties[key]);
@@ -927,7 +947,10 @@ class NetJSONGraphUtil {
           container.appendChild(this.createTooltipItem("time", time));
         } else {
           container.appendChild(
-            this.createTooltipItem(`${key.replace(/_/g, " ")}`, node.properties[key]),
+            this.createTooltipItem(
+              `${key.replace(/_/g, " ")}`,
+              node.properties[key],
+            ),
           );
         }
       });
@@ -937,7 +960,10 @@ class NetJSONGraphUtil {
     }
     if (node.local_addresses) {
       container.appendChild(
-        this.createTooltipItem("Local Addresses", node.local_addresses.join("\n")),
+        this.createTooltipItem(
+          "Local Addresses",
+          node.local_addresses.join("\n"),
+        ),
       );
     }
     return container;
@@ -947,7 +973,8 @@ class NetJSONGraphUtil {
     const container = document.createElement("div");
     container.classList.add("njg-tooltip-inner");
 
-    const isGeneratedId = (val) => typeof val === "string" && val.startsWith("gjn_");
+    const isGeneratedId = (val) =>
+      typeof val === "string" && val.startsWith("gjn_");
 
     if (!isGeneratedId(link.source)) {
       container.appendChild(this.createTooltipItem("source", link.source));
@@ -993,7 +1020,8 @@ class NetJSONGraphUtil {
   linkInfo(link) {
     const linkInfo = {};
 
-    const isGeneratedId = (val) => typeof val === "string" && val.startsWith("gjn_");
+    const isGeneratedId = (val) =>
+      typeof val === "string" && val.startsWith("gjn_");
 
     // Only include source/target if they are not autogenerated ids
     if (!isGeneratedId(link.source)) {
@@ -1027,7 +1055,8 @@ class NetJSONGraphUtil {
   }
 
   generateStyle(styleConfig, item) {
-    const styles = typeof styleConfig === "function" ? styleConfig(item) : styleConfig;
+    const styles =
+      typeof styleConfig === "function" ? styleConfig(item) : styleConfig;
     return styles;
   }
 
@@ -1037,8 +1066,14 @@ class NetJSONGraphUtil {
     let nodeEmphasisConfig = {};
     let categoryFound = false;
 
-    if (node.category && config.nodeCategories && config.nodeCategories.length) {
-      const category = config.nodeCategories.find((cat) => cat.name === node.category);
+    if (
+      node.category &&
+      config.nodeCategories &&
+      config.nodeCategories.length
+    ) {
+      const category = config.nodeCategories.find(
+        (cat) => cat.name === node.category,
+      );
 
       if (category) {
         categoryFound = true;
@@ -1054,7 +1089,10 @@ class NetJSONGraphUtil {
             node,
           );
           // Corrected typo: empahsis -> emphasis
-          emphasisNodeSize = this.generateStyle(category.emphasis.nodeSize || {}, node);
+          emphasisNodeSize = this.generateStyle(
+            category.emphasis.nodeSize || {},
+            node,
+          );
           nodeEmphasisConfig = {
             nodeStyle: emphasisNodeStyle,
             nodeSize: emphasisNodeSize,
@@ -1094,7 +1132,9 @@ class NetJSONGraphUtil {
     let linkStyleConfig;
     let linkEmphasisConfig = {};
     if (link.category && config.linkCategories.length) {
-      const category = config.linkCategories.find((cat) => cat.name === link.category);
+      const category = config.linkCategories.find(
+        (cat) => cat.name === link.category,
+      );
 
       linkStyleConfig = this.generateStyle(category.linkStyle || {}, link);
 
@@ -1110,7 +1150,10 @@ class NetJSONGraphUtil {
         link,
       );
     } else {
-      linkStyleConfig = this.generateStyle(config.graphConfig.series.linkStyle, link);
+      linkStyleConfig = this.generateStyle(
+        config.graphConfig.series.linkStyle,
+        link,
+      );
     }
 
     return {linkStyleConfig, linkEmphasisConfig};
@@ -1189,7 +1232,9 @@ class NetJSONGraphUtil {
       const serie = series[seriesIndex];
       if (serie && type === "node" && serie.type === "graph") {
         const nodes = serie.nodes || serie.data || [];
-        const dataIndex = nodes.findIndex((item) => item && item.id === data.id);
+        const dataIndex = nodes.findIndex(
+          (item) => item && item.id === data.id,
+        );
         if (dataIndex !== -1) {
           return {seriesIndex, dataIndex, dataType: "node"};
         }
@@ -1220,7 +1265,9 @@ class NetJSONGraphUtil {
         const seriesData = serie.data || [];
         const dataIndex = seriesData.findIndex(
           (item) =>
-            item && item.link && utils.getLinkId.call(this, item.link) === linkId,
+            item &&
+            item.link &&
+            utils.getLinkId.call(this, item.link) === linkId,
         );
         if (dataIndex !== -1) {
           return {seriesIndex, dataIndex};
@@ -1244,7 +1291,11 @@ class NetJSONGraphUtil {
     const activeIndex = state.findIndex((item) => item.key === key);
     if (options.toggle && activeIndex !== -1) {
       if (this.echarts && typeof this.echarts.dispatchAction === "function") {
-        utils.dispatchHighlightAction.call(this, state[activeIndex].action, "downplay");
+        utils.dispatchHighlightAction.call(
+          this,
+          state[activeIndex].action,
+          "downplay",
+        );
       }
       state.splice(activeIndex, 1);
     } else {
@@ -1503,7 +1554,12 @@ class NetJSONGraphUtil {
    * @param {boolean} [replace=true] - Whether to use replaceState (true) or
    *   pushState (false) when updating the URL.
    */
-  removeUrlFragment(id, paramName = null, preserveFragment = false, replace = true) {
+  removeUrlFragment(
+    id,
+    paramName = null,
+    preserveFragment = false,
+    replace = true,
+  ) {
     const fragments = this.parseUrlFragments();
     if (!fragments[id]) {
       return;
@@ -1514,7 +1570,9 @@ class NetJSONGraphUtil {
       // unless preserveFragment is enabled. Some consumers (e.g. indoor
       // overlays) use the fragment itself as meaningful UI state even
       // without additional params like nodeId.
-      const remainingKeys = Array.from(fragments[id].keys()).filter((k) => k !== "id");
+      const remainingKeys = Array.from(fragments[id].keys()).filter(
+        (k) => k !== "id",
+      );
       if (!preserveFragment && remainingKeys.length === 0) {
         delete fragments[id];
       }
@@ -1533,9 +1591,12 @@ class NetJSONGraphUtil {
     }
     const {id} = self.config.bookmarkableActions;
     const fragments = self.utils.parseUrlFragments();
-    const fragmentParams = fragments[id] && fragments[id].get ? fragments[id] : null;
+    const fragmentParams =
+      fragments[id] && fragments[id].get ? fragments[id] : null;
     const nodeId =
-      fragmentParams && fragmentParams.get ? fragmentParams.get("nodeId") : undefined;
+      fragmentParams && fragmentParams.get
+        ? fragmentParams.get("nodeId")
+        : undefined;
     if (!nodeId || !self.nodeLinkIndex || self.nodeLinkIndex[nodeId] == null) {
       // Popstate to a state without a selected node: close any open popup so
       // the visible map state matches the URL.
@@ -1587,9 +1648,15 @@ class NetJSONGraphUtil {
       // The node may be left from data that has been replaced since, its index
       // then points to another feature
       if (feature && self.polygonNodes?.get(feature)?.id === node.id) {
-        self.config.onClickElement.call(self, "Feature", {...feature.properties});
+        self.config.onClickElement.call(self, "Feature", {
+          ...feature.properties,
+        });
       } else {
-        self.config.onClickElement.call(self, source && target ? "link" : "node", node);
+        self.config.onClickElement.call(
+          self,
+          source && target ? "link" : "node",
+          node,
+        );
       }
     }
   }
@@ -1660,6 +1727,16 @@ class NetJSONGraphUtil {
       return;
     }
     this.nodeLinkIndex[id].properties.location = location;
+
+    // Keep the cached node used for link coordinates in sync.
+    const flatNode = this.data?.flatNodes?.[id];
+    if (flatNode) {
+      flatNode.location = location;
+      if (flatNode.properties) {
+        flatNode.properties.location = location;
+      }
+    }
+
     this.echarts.setOption({
       series: options.series,
     });
@@ -1710,6 +1787,38 @@ class NetJSONGraphUtil {
       return;
     }
     self.el.classList.toggle("njg-hide-tooltip", !visible);
+  }
+
+  /**
+   * @function
+   * @name synchronizeNodeLinkIndex
+   * Rebuild nodeLinkIndex to match actual graph objects.
+   * This ensures the index is consistent after mergeData operations.
+   *
+   * @param  {object}  self   NetJSONGraph object
+   *
+   */
+  synchronizeNodeLinkIndex(self) {
+    // Initialize or clear the index
+    self.nodeLinkIndex = {};
+
+    // Index all nodes by ID
+    if (self.data && Array.isArray(self.data.nodes)) {
+      self.data.nodes.forEach((node) => {
+        // Include nodes with defined IDs (including numeric 0), but exclude undefined/null
+        if (node.id !== undefined && node.id !== null) {
+          self.nodeLinkIndex[node.id] = node;
+        }
+      });
+    }
+
+    // Index all links by canonical key (source~target)
+    if (self.data && Array.isArray(self.data.links)) {
+      self.data.links.forEach((link) => {
+        const key = `${link.source}~${link.target}`;
+        self.nodeLinkIndex[key] = link;
+      });
+    }
   }
 }
 

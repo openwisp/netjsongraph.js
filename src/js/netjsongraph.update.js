@@ -53,7 +53,8 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
 
       if (
         !window.history.state ||
-        (window.history.state && window.history.state.searchValue !== searchValue)
+        (window.history.state &&
+          window.history.state.searchValue !== searchValue)
       ) {
         window.history.pushState({searchValue}, "");
         return self.utils.JSONDataUpdate.call(
@@ -77,8 +78,8 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
    * Callback function executed when data update. Update Information and view.
    *
    * @param  {object|string}  Data     JSON data or url.
-   * @param  {boolean}        override If old data need to be overrided? True defaultly. (Attention: Only 'map' render can set it `false`!)
-   * @param  {boolean}        isRaw    If the data need to deal with the configuration? True defaultly.
+   * @param  {boolean}        override If old data needs to be overridden? Defaults to true. (Attention: Only 'map' render can set it `false`!)
+   * @param  {boolean}        isRaw    If the data needs to be processed with the configuration? Defaults to true.
    *
    * @this   {object}         NetJSONGraph object
    *
@@ -92,19 +93,22 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
     return self.utils.paginatedDataParse
       .call(self, Data)
       .then((JSONData) => {
-        function update() {
-          // override data.
+        function update(processedData = JSONData) {
+          // Apply the Worker-processed data; fall back to the parsed
+          // JSONData when there is no Worker response.
+          const dataToApply = processedData || JSONData;
+
           if (override) {
             self.JSONParam = [Data];
-            self.utils.overrideData(JSONData, self);
+            self.utils.overrideData(dataToApply, self);
           }
           // append data.
           else {
             self.JSONParam.push(Data);
             if (self.config.render === self.utils.mapRender) {
-              self.utils.appendData(JSONData, self);
+              self.utils.appendData(dataToApply, self);
             } else {
-              self.utils.addData(JSONData, self);
+              self.utils.addData(dataToApply, self);
             }
           }
           // update metadata
@@ -123,6 +127,7 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
               JSONData,
               self.config.dealDataByWorker,
               update,
+              override,
             );
           } else {
             update();
@@ -143,15 +148,24 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
    * @name dealDataByWorker
    * Deal JSONData by WebWorker.
    *
-   * @param  {object}    JSONData     NetJSONData
-   * @param  {string}    workerFile   url
-   * @param  {function}  callback     override data and render defaultly.
+   * Validates Worker response and handles both callback and no-callback cases.
+   * Builds nodeLinkIndex from the canonicalized response before the callback runs;
+   * addData/appendData re-synchronize the index after merging the data.
+   *
+   * @param  {object}    JSONData     NetJSONData (sent to the Worker)
+   * @param  {string}    workerFile   Worker script URL
+   * @param  {function}  callback     Callback to invoke with the Worker-processed data. If
+   *                                  provided, callback(processedData) is called with the
+   *                                  Worker response (its nodes/links); the callback is
+   *                                  responsible for applying it to the graph. If not
+   *                                  provided, the response is applied directly.
+   * @param  {boolean}   override     Whether to replace all data (true) or append (false). Defaults to true.
    *
    * @this   {object}    self        NetJSONGraph object
    *
    */
 
-  dealDataByWorker(JSONData, workerFile, callback) {
+  dealDataByWorker(JSONData, workerFile, callback, override = true) {
     const worker = new Worker(workerFile);
     const self = this;
 
@@ -161,11 +175,104 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
       console.error(e);
       console.error("Error in dealing JSONData!");
     });
+
     worker.addEventListener("message", (e) => {
+      // Validate Worker response has required structure
+      if (!e.data || typeof e.data !== "object") {
+        // Primitive response (e.g., "done", true, etc.): preserve callback behavior
+        if (callback) {
+          callback();
+        } else if (self.utils.isNetJSON(self.data)) {
+          // No callback: for non-object acknowledgement, preserve existing behavior
+          self.utils.updateMetadata.call(self);
+        }
+        return;
+      }
+
+      // If response doesn't have nodes/links arrays, it's not NetJSON
+      // Preserve callback behavior without indexing
+      if (!Array.isArray(e.data.nodes) || !Array.isArray(e.data.links)) {
+        if (callback) {
+          callback();
+        } else if (self.utils.isNetJSON(self.data)) {
+          // No callback: for non-NetJSON acknowledgement, preserve existing behavior
+          // Don't apply it as graph data
+          self.utils.updateMetadata.call(self);
+        }
+        return;
+      }
+
+      // Worker returned valid NetJSON response
+      const processedData = e.data;
+
+      // Clear index in replacement mode; initialize if needed in append mode
+      if (override) {
+        self.nodeLinkIndex = {};
+      } else if (!self.nodeLinkIndex) {
+        self.nodeLinkIndex = {};
+      }
+
+      const nodeSet = new Set();
+
+      // Include existing nodes so links between old and new nodes are retained (append mode only)
+      if (!override && self.data && self.data.nodes) {
+        self.data.nodes.forEach((node) => {
+          nodeSet.add(node.id);
+        });
+      }
+
+      // Add processed incoming nodes to the set and index
+      // In append mode: preserve existing entries (don't overwrite)
+      // In replacement mode: add all incoming nodes
+      processedData.nodes.forEach((node) => {
+        nodeSet.add(node.id);
+        if (override || !self.nodeLinkIndex[node.id]) {
+          self.nodeLinkIndex[node.id] = node;
+        }
+      });
+
+      // Filter links: only keep links where both source and target exist in nodeSet
+      // Populate canonical link keys in the index
+      const validLinks = [];
+      processedData.links.forEach((link) => {
+        if (nodeSet.has(link.source) && nodeSet.has(link.target)) {
+          const key = `${link.source}~${link.target}`;
+          self.nodeLinkIndex[key] = link;
+          validLinks.push(link);
+        } else {
+          // Warn on missing source or target nodes
+          const missing = [];
+          if (!nodeSet.has(link.source)) {
+            missing.push(link.source);
+          }
+          if (!nodeSet.has(link.target)) {
+            missing.push(link.target);
+          }
+          console.warn(
+            `Link with missing node(s) filtered out: ${missing.join(", ")} not found in nodes`,
+          );
+        }
+      });
+      processedData.links = validLinks;
+
+      // The index built above references the Worker response objects. In append
+      // mode, addData/appendData re-synchronize it with the retained graph
+      // objects after merging, so the final index matches self.data.
       if (callback) {
-        callback();
+        callback(processedData);
       } else {
-        self.utils.overrideData(e.data, self);
+        // No callback: apply processed data directly based on mode
+        if (override) {
+          // Replacement mode
+          self.utils.overrideData(processedData, self);
+        } else if (self.config.render === self.utils.mapRender) {
+          // Append mode: use appropriate append method (map rendering)
+          self.utils.appendData(processedData, self);
+        } else {
+          // Append mode: use appropriate append method (other rendering)
+          self.utils.addData(processedData, self);
+        }
+        // Preserve metadata updates
         if (self.utils.isNetJSON(self.data)) {
           self.utils.updateMetadata.call(self);
         }

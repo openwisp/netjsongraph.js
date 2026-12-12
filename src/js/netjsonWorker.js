@@ -55,7 +55,9 @@ const operations = {
       const targetNode = JSONData.flatNodes[link.target];
       if (sourceNode && targetNode) {
         if (sourceNode.id === targetNode.id) {
-          console.error(`Link source and target (${sourceNode.id}) are duplicated!`);
+          console.error(
+            `Link source and target (${sourceNode.id}) are duplicated!`,
+          );
           return;
         }
 
@@ -132,7 +134,7 @@ const operations = {
 
       // eslint-disable-next-line no-restricted-syntax
       for (const key of eigenvalues) {
-        if (!copyArr[i][key]) {
+        if (copyArr[i][key] === undefined || copyArr[i][key] === null) {
           console.error(`The array doesn't have "${key}"`);
           flag = 1;
           break;
@@ -142,7 +144,9 @@ const operations = {
       if (flag) {
         copyArr.splice(i, 1);
       } else {
-        const value = ordered ? tempValueArr.join("") : tempValueArr.sort().join("");
+        const value = JSON.stringify(
+          ordered ? tempValueArr : tempValueArr.sort(),
+        );
         if (tempStack.indexOf(value) !== -1) {
           copyArr.splice(i, 1);
         } else {
@@ -234,4 +238,6 @@ self.addEventListener("message", (e) => {
   close();
 });
 
-module.exports = {operations, dealJSONData};
+if (typeof module !== "undefined") {
+  module.exports = {operations, dealJSONData};
+}
