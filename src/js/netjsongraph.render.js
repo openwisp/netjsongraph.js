@@ -47,7 +47,8 @@ class NetJSONGraphRender {
     }
     const hex = color.match(/^#([\da-f]{3}|[\da-f]{6})$/i);
     if (hex) {
-      const value = hex[1].length === 3 ? hex[1].replace(/(.)/g, "$1$1") : hex[1];
+      const value =
+        hex[1].length === 3 ? hex[1].replace(/(.)/g, "$1$1") : hex[1];
       const [red, green, blue] = value
         .match(/[\da-f]{2}/gi)
         .map((part) => parseInt(part, 16));
@@ -74,7 +75,9 @@ class NetJSONGraphRender {
       defaultStyle.borderColor ||
       this.getColorWithOpacity(
         nodeStyleConfig && nodeStyleConfig.color,
-        nodeBorderOpacity === undefined ? defaultBorderOpacity : nodeBorderOpacity,
+        nodeBorderOpacity === undefined
+          ? defaultBorderOpacity
+          : nodeBorderOpacity,
       );
     return {
       nodeStyle: {
@@ -82,7 +85,9 @@ class NetJSONGraphRender {
         ...(borderColor ? {borderColor} : {}),
         ...nodeStyle,
       },
-      ...(nodeEmphasisConfig.nodeSize ? {nodeSize: nodeEmphasisConfig.nodeSize} : {}),
+      ...(nodeEmphasisConfig.nodeSize
+        ? {nodeSize: nodeEmphasisConfig.nodeSize}
+        : {}),
     };
   }
 
@@ -228,7 +233,8 @@ class NetJSONGraphRender {
         if (isPolygon(node)) {
           self.config.onClickElement.call(self, "Feature", {
             // eslint-disable-next-line no-underscore-dangle
-            ...self.originalGeoJSON.features[node.properties._featureIndex].properties,
+            ...self.originalGeoJSON.features[node.properties._featureIndex]
+              .properties,
           });
           return;
         }
@@ -270,12 +276,17 @@ class NetJSONGraphRender {
       );
       nodeResult.itemStyle = nodeStyleConfig;
       nodeResult.symbolSize = nodeSizeConfig;
-      if (Object.keys(emphasisConfig.nodeStyle).length || emphasisConfig.nodeSize) {
+      if (
+        Object.keys(emphasisConfig.nodeStyle).length ||
+        emphasisConfig.nodeSize
+      ) {
         nodeResult.emphasis = {
           ...(Object.keys(emphasisConfig.nodeStyle).length
             ? {itemStyle: emphasisConfig.nodeStyle}
             : {}),
-          ...(emphasisConfig.nodeSize ? {symbolSize: emphasisConfig.nodeSize} : {}),
+          ...(emphasisConfig.nodeSize
+            ? {symbolSize: emphasisConfig.nodeSize}
+            : {}),
         };
       }
       let resolvedName = "";
@@ -432,7 +443,8 @@ class NetJSONGraphRender {
             name: nodeName,
             value: [location.lng, location.lat],
             ...(isPolygon(node) ? {symbolSize: 0} : {}),
-            ...(Object.keys(emphasisConfig.nodeStyle).length || emphasisConfig.nodeSize
+            ...(Object.keys(emphasisConfig.nodeStyle).length ||
+            emphasisConfig.nodeSize
               ? {
                   emphasis: {
                     ...(Object.keys(emphasisConfig.nodeStyle).length
@@ -546,7 +558,8 @@ class NetJSONGraphRender {
               : nodeSizeConfig;
           }
           return (
-            (configs.mapOptions.nodeConfig && configs.mapOptions.nodeConfig.nodeSize) ||
+            (configs.mapOptions.nodeConfig &&
+              configs.mapOptions.nodeConfig.nodeSize) ||
             17
           );
         },
@@ -636,7 +649,10 @@ class NetJSONGraphRender {
    */
   graphRender(JSONData, self) {
     self.el.classList.remove("njg-map");
-    self.utils.echartsSetOption(self.utils.generateGraphOption(JSONData, self), self);
+    self.utils.echartsSetOption(
+      self.utils.generateGraphOption(JSONData, self),
+      self,
+    );
     window.onresize = () => {
       self.echarts.resize();
     };
@@ -795,14 +811,19 @@ class NetJSONGraphRender {
         self.leaflet.getZoom() >= self.config.loadMoreAtZoomLevel &&
         self.hasMoreData
       ) {
-        const data = await self.utils.getBBoxData.call(self, self.JSONParam, bounds);
+        const data = await self.utils.getBBoxData.call(
+          self,
+          self.JSONParam,
+          bounds,
+        );
         self.config.prepareData.call(self, data);
         const dataNodeSet = new Set(self.data.nodes.map((n) => n.id));
         const sourceLinkSet = new Set(self.data.links.map((l) => l.source));
         const targetLinkSet = new Set(self.data.links.map((l) => l.target));
         const nodes = data.nodes.filter((node) => !dataNodeSet.has(node.id));
         const links = data.links.filter(
-          (link) => !sourceLinkSet.has(link.source) && !targetLinkSet.has(link.target),
+          (link) =>
+            !sourceLinkSet.has(link.source) && !targetLinkSet.has(link.target),
         );
         const boundsDataSet = new Set(data.nodes.map((n) => n.id));
         const nonCommonNodes = self.bboxData.nodes.filter(
@@ -810,7 +831,9 @@ class NetJSONGraphRender {
         );
         const removableNodes = new Set(nonCommonNodes.map((n) => n.id));
 
-        JSONData.nodes = JSONData.nodes.filter((node) => !removableNodes.has(node.id));
+        JSONData.nodes = JSONData.nodes.filter(
+          (node) => !removableNodes.has(node.id),
+        );
         self.bboxData.nodes = self.bboxData.nodes.concat(nodes);
         self.bboxData.links = self.bboxData.links.concat(links);
         JSONData = {
@@ -841,7 +864,15 @@ class NetJSONGraphRender {
       self.config.clustering &&
       self.config.clusteringThreshold < JSONData.nodes.length
     ) {
-      let {clusters, nonClusterNodes, nonClusterLinks} = self.utils.makeCluster(self);
+      let {clusters, nonClusterNodes, nonClusterLinks} =
+        self.utils.makeCluster(self);
+      if (JSONData.flatNodes) {
+        JSONData.nodes.forEach((node) => {
+          if (node.properties && JSONData.flatNodes[node.id]) {
+            JSONData.flatNodes[node.id] = self.utils.fastDeepCopy(node);
+          }
+        });
+      }
 
       // Only show clusters if we're below the disableClusteringAtLevel
       if (self.leaflet.getZoom() >= self.config.disableClusteringAtLevel) {
@@ -871,7 +902,10 @@ class NetJSONGraphRender {
           params.data.cluster
         ) {
           const currentZoom = self.leaflet.getZoom();
-          const targetZoom = Math.min(currentZoom + 2, self.leaflet.getMaxZoom());
+          const targetZoom = Math.min(
+            currentZoom + 2,
+            self.leaflet.getMaxZoom(),
+          );
 
           self.leaflet.setView(
             [params.data.value[1], params.data.value[0]],
@@ -884,6 +918,13 @@ class NetJSONGraphRender {
       self.leaflet.on("zoomend", () => {
         if (self.leaflet.getZoom() < self.config.disableClusteringAtLevel) {
           const nodeData = self.utils.makeCluster(self);
+          if (JSONData.flatNodes) {
+            JSONData.nodes.forEach((node) => {
+              if (node.properties && JSONData.flatNodes[node.id]) {
+                JSONData.flatNodes[node.id] = self.utils.fastDeepCopy(node);
+              }
+            });
+          }
           clusters = nodeData.clusters;
           nonClusterNodes = nodeData.nonClusterNodes;
           nonClusterLinks = nodeData.nonClusterLinks;
@@ -939,8 +980,15 @@ class NetJSONGraphRender {
       self.utils.clearHighlight.call(self);
       const polygonIndices = self.polygonDataIndices;
       const opts = self.utils.generateMapOption(JSONData, self);
-      if (polygonIndices && (polygonIndices.size || self.polygonDataIndices.size)) {
-        const offset = self.echarts.getModel().getSeriesByIndex(0).getData().count();
+      if (
+        polygonIndices &&
+        (polygonIndices.size || self.polygonDataIndices.size)
+      ) {
+        const offset = self.echarts
+          .getModel()
+          .getSeriesByIndex(0)
+          .getData()
+          .count();
         self.polygonDataIndices.forEach((index, id) => {
           polygonIndices.set(id, offset + index);
         });
@@ -1019,9 +1067,12 @@ class NetJSONGraphRender {
         return true;
       }
       if (existingNodeIds.has(node.id)) {
-        console.warn(`Duplicate node ID ${node.id} detected during merge and skipped.`);
+        console.warn(
+          `Duplicate node ID ${node.id} detected during merge and skipped.`,
+        );
         return false;
       }
+      existingNodeIds.add(node.id);
       return true;
     });
 

@@ -184,7 +184,9 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
 
     expect(self.data.nodes).toHaveLength(2);
     expect(self.data.nodes.find((node) => node.id === 0)).toBe(originalNode);
-    expect(self.data.nodes.find((node) => node.id === 0).label).toBe("Original");
+    expect(self.data.nodes.find((node) => node.id === 0).label).toBe(
+      "Original",
+    );
     expect(self.data.nodes.find((node) => node.id === 1).label).toBe("New");
   });
 
@@ -205,5 +207,37 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
 
     expect(self.data.nodes.filter((node) => node.id === 0)).toHaveLength(1);
     expect(self.data.nodes.find((node) => node.id === 0).label).toBe("Zero ID");
+  });
+
+  test("mergeData deduplicates repeated node IDs within the same incoming batch", () => {
+    const render = new NetJSONGraphRender();
+    const firstIncoming = {id: "B", label: "First B"};
+    const secondIncoming = {id: "B", label: "Second B"};
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    const self = {
+      data: {nodes: [{id: "A", label: "Existing A"}], links: []},
+    };
+
+    try {
+      render.mergeData(
+        {
+          nodes: [firstIncoming, secondIncoming, {id: 0, label: "Zero Node"}],
+          links: [],
+        },
+        self,
+      );
+
+      expect(self.data.nodes).toHaveLength(3);
+      expect(self.data.nodes.filter((node) => node.id === "B")).toHaveLength(1);
+      expect(self.data.nodes.find((node) => node.id === "B")).toBe(
+        firstIncoming,
+      );
+      expect(self.data.nodes.find((node) => node.id === 0).label).toBe(
+        "Zero Node",
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
