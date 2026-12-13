@@ -380,7 +380,12 @@ class NetJSONGraphRender {
     self.polygonDataIndices = new Map();
 
     nodes.forEach((node) => {
-      if (node.properties) {
+      if (
+        node.properties &&
+        node.properties.location &&
+        node.properties.location.lat != null &&
+        node.properties.location.lng != null
+      ) {
         // Maintain flatNodes lookup regardless of whether the node is rendered as a marker
         if (!JSONData.flatNodes) {
           flatNodes[node.id] = self.utils.fastDeepCopy(node);
@@ -823,7 +828,12 @@ class NetJSONGraphRender {
         // nodes are available when resolving link endpoints.
         JSONData.flatNodes = {};
         JSONData.nodes.forEach((node) => {
-          if (node.properties) {
+          if (
+            node.properties &&
+            node.properties.location &&
+            node.properties.location.lat != null &&
+            node.properties.location.lng != null
+          ) {
             JSONData.flatNodes[node.id] = self.utils.fastDeepCopy(node);
           }
         });
@@ -952,7 +962,35 @@ class NetJSONGraphRender {
     if (self.config.render === self.utils.mapRender) {
       self.utils.clearHighlight.call(self);
       const polygonIndices = self.polygonDataIndices;
-      const opts = self.utils.generateMapOption(JSONData, self);
+      // Include incoming and previously loaded nodes when resolving appended links.
+      const renderFlatNodes = {...(JSONData.flatNodes || {})};
+      (JSONData.nodes || []).forEach((node) => {
+        if (
+          node.properties &&
+          node.properties.location &&
+          node.properties.location.lat != null &&
+          node.properties.location.lng != null &&
+          node.id != null &&
+          !Object.prototype.hasOwnProperty.call(renderFlatNodes, node.id)
+        ) {
+          renderFlatNodes[node.id] = node;
+        }
+      });
+      Object.assign(renderFlatNodes, (self.data && self.data.flatNodes) || {});
+      Object.keys(renderFlatNodes).forEach((nodeId) => {
+        const node = renderFlatNodes[nodeId];
+        if (
+          !node ||
+          !node.properties ||
+          !node.properties.location ||
+          node.properties.location.lat == null ||
+          node.properties.location.lng == null
+        ) {
+          delete renderFlatNodes[nodeId];
+        }
+      });
+      const renderData = {...JSONData, flatNodes: renderFlatNodes};
+      const opts = self.utils.generateMapOption(renderData, self);
       if (polygonIndices && (polygonIndices.size || self.polygonDataIndices.size)) {
         const offset = self.echarts.getModel().getSeriesByIndex(0).getData().count();
         self.polygonDataIndices.forEach((index, id) => {
@@ -973,7 +1011,12 @@ class NetJSONGraphRender {
         self.data.flatNodes = {};
         if (self.data.nodes) {
           self.data.nodes.forEach((node) => {
-            if (node.properties) {
+            if (
+              node.properties &&
+              node.properties.location &&
+              node.properties.location.lat != null &&
+              node.properties.location.lng != null
+            ) {
               self.data.flatNodes[node.id] = self.utils.fastDeepCopy(node);
             }
           });
@@ -1048,6 +1091,22 @@ class NetJSONGraphRender {
       self.data.flatNodes || JSONData.flatNodes
         ? {...(JSONData.flatNodes || {}), ...(self.data.flatNodes || {})}
         : undefined;
+
+    if (mergedFlatNodes) {
+      newNodes.forEach((node) => {
+        if (
+          node.properties &&
+          node.properties.location &&
+          node.properties.location.lat != null &&
+          node.properties.location.lng != null &&
+          node.id !== undefined &&
+          node.id !== null &&
+          !Object.prototype.hasOwnProperty.call(mergedFlatNodes, node.id)
+        ) {
+          mergedFlatNodes[node.id] = self.utils.fastDeepCopy(node);
+        }
+      });
+    }
 
     Object.assign(
       self.data,

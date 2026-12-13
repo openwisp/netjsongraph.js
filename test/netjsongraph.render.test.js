@@ -861,7 +861,7 @@ describe("Test deal data by worker", () => {
 
       // Set up existing state: one node with an ID
       graphCrossLink.data = {
-        nodes: [{id: "existing-node"}],
+        nodes: [{id: "existing-node", local_addresses: ["existing-if"]}],
         links: [],
       };
       graphCrossLink.nodeLinkIndex = {
@@ -871,7 +871,7 @@ describe("Test deal data by worker", () => {
       // Prepare appended data: new node with a link to existing node
       const appendData = {
         nodes: [{id: "172.31.0.1"}],
-        links: [{source: "172.31.0.1", target: "existing-node"}],
+        links: [{source: "172.31.0.1", target: "existing-if"}],
       };
 
       let callbackInvoked = false;
@@ -894,6 +894,135 @@ describe("Test deal data by worker", () => {
       // Note: the mock worker converts 172.31.0.1 to node-new-1
       expect(graphCrossLink.nodeLinkIndex["node-new-1~existing-node"]).toBeDefined();
       expect(graphCrossLink.nodeLinkIndex["existing-node"]).toBeDefined();
+    } finally {
+      window.Worker = originalWorker;
+    }
+  });
+
+  test("Test F2: Appending data deduplicates links after interface canonicalization", () => {
+    const appendGraph = new NetJSONGraphCore("test");
+    appendGraph.event = appendGraph.utils.createEvent();
+
+    const originalWorker = window.Worker;
+
+    try {
+      window.Worker = jest.fn(() => ({
+        postMessage: jest.fn(),
+        addEventListener: jest.fn((event, callback) => {
+          if (event === "message") {
+            callback({
+              data: {
+                nodes: [{id: "new-node"}],
+                links: [
+                  {source: "new-node", target: "existing-if"},
+                  {source: "new-node", target: "existing-node"},
+                ],
+              },
+            });
+          }
+        }),
+      }));
+
+      appendGraph.setConfig({
+        dealDataByWorker: "customWorker.js",
+        render: () => {},
+        afterUpdate: () => {},
+        onRender: () => {},
+        onReady: () => {},
+        onLoad: () => {},
+        onInit: () => {},
+        onUpdate: () => {},
+      });
+      appendGraph.setUtils();
+
+      const existingNode = {
+        id: "existing-node",
+        local_addresses: ["existing-if"],
+      };
+      appendGraph.data = {nodes: [existingNode], links: []};
+      appendGraph.nodeLinkIndex = {"existing-node": existingNode};
+
+      const callback = jest.fn();
+
+      appendGraph.utils.dealDataByWorker.call(
+        appendGraph,
+        {
+          nodes: [{id: "new-node"}],
+          links: [
+            {source: "new-node", target: "existing-if"},
+            {source: "new-node", target: "existing-node"},
+          ],
+        },
+        "customWorker.js",
+        callback,
+        false,
+      );
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback.mock.calls[0][0].links).toHaveLength(1);
+      expect(callback.mock.calls[0][0].links[0]).toMatchObject({
+        source: "new-node",
+        target: "existing-node",
+      });
+    } finally {
+      window.Worker = originalWorker;
+    }
+  });
+
+  test("Test F3: Appending data removes self-loops after interface canonicalization", () => {
+    const appendGraph = new NetJSONGraphCore("test");
+    appendGraph.event = appendGraph.utils.createEvent();
+    const originalWorker = window.Worker;
+
+    try {
+      window.Worker = jest.fn(() => ({
+        postMessage: jest.fn(),
+        addEventListener: jest.fn((event, callback) => {
+          if (event === "message") {
+            callback({
+              data: {
+                nodes: [{id: "new-node"}],
+                links: [{source: "existing-node", target: "existing-if"}],
+              },
+            });
+          }
+        }),
+      }));
+
+      appendGraph.setConfig({
+        dealDataByWorker: "customWorker.js",
+        render: () => {},
+        afterUpdate: () => {},
+        onRender: () => {},
+        onReady: () => {},
+        onLoad: () => {},
+        onInit: () => {},
+        onUpdate: () => {},
+      });
+      appendGraph.setUtils();
+
+      const existingNode = {
+        id: "existing-node",
+        local_addresses: ["existing-if"],
+      };
+      appendGraph.data = {nodes: [existingNode], links: []};
+      appendGraph.nodeLinkIndex = {"existing-node": existingNode};
+
+      const callback = jest.fn();
+
+      appendGraph.utils.dealDataByWorker.call(
+        appendGraph,
+        {
+          nodes: [{id: "new-node"}],
+          links: [{source: "existing-node", target: "existing-if"}],
+        },
+        "customWorker.js",
+        callback,
+        false,
+      );
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback.mock.calls[0][0].links).toHaveLength(0);
     } finally {
       window.Worker = originalWorker;
     }
@@ -1740,6 +1869,33 @@ describe("generateMapOption - node processing and dynamic styling", () => {
     ]);
   });
 
+  test("skips links with missing endpoint locations and preserves zero coordinates", () => {
+    const render = new NetJSONGraphRender();
+    self.utils.fastDeepCopy = (value) => JSON.parse(JSON.stringify(value));
+    const invalid = {id: "invalid", properties: {}};
+    const valid = {
+      id: "valid",
+      properties: {location: {lat: 0, lng: 0}},
+    };
+
+    const option = render.generateMapOption(
+      {
+        nodes: [invalid, valid],
+        links: [{source: "invalid", target: "valid"}],
+      },
+      self,
+    );
+
+    const nodeSeries = option.series.find((series) => series.type === "scatter");
+    const linkSeries = option.series.find((series) => series.type === "lines");
+
+    expect(nodeSeries.data).toEqual(
+      expect.arrayContaining([expect.objectContaining({value: [0, 0]})]),
+    );
+    expect(linkSeries.data).toHaveLength(0);
+    expect(self.utils.getLinkStyle).not.toHaveBeenCalled();
+  });
+
   describe("color function", () => {
     test("cluster color", () => {
       const render = new NetJSONGraphRender();
@@ -2273,6 +2429,93 @@ describe("Test clustering", () => {
     // the NetJSON-only path.
     expect(map.echarts.appendData).toHaveBeenCalled();
     expect(map.activeHighlightedElements).toEqual([]);
+    document.body.removeChild(container);
+  });
+
+  test("renders links between previously loaded and newly appended nodes", () => {
+    const map = new NetJSONGraphCore({nodes: [], links: []});
+    setUp(map);
+    document.body.appendChild(container);
+    map.leaflet = L.map("map", {
+      center: [51.505, -0.09],
+      zoom: 5,
+      maxZoom: 5,
+    });
+
+    const existingNode = {
+      id: "A",
+      properties: {location: {lat: 10, lng: 20}},
+    };
+    const newNode = {
+      id: "B",
+      properties: {location: {lat: 30, lng: 40}},
+    };
+    const link = {source: "A", target: "B"};
+
+    map.data = {
+      nodes: [existingNode],
+      links: [],
+      flatNodes: {A: existingNode},
+    };
+
+    map.utils.appendData(
+      {
+        nodes: [newNode],
+        links: [link],
+        flatNodes: {B: newNode},
+      },
+      map,
+    );
+
+    expect(map.echarts.appendData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        seriesIndex: 1,
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            coords: [
+              [20, 10],
+              [40, 30],
+            ],
+            link,
+          }),
+        ]),
+      }),
+    );
+    document.body.removeChild(container);
+  });
+
+  test("skips appended links with unlocated endpoints", () => {
+    const map = new NetJSONGraphCore({nodes: [], links: []});
+    setUp(map);
+    map.data = {nodes: [], links: []};
+    document.body.appendChild(container);
+    map.leaflet = L.map("map", {
+      center: [51.505, -0.09],
+      zoom: 5,
+      maxZoom: 5,
+    });
+
+    const locatedNode = {
+      id: "B",
+      properties: {location: {lat: 10, lng: 20}},
+    };
+    const unlocatedNode = {id: "C"};
+
+    expect(() =>
+      map.utils.appendData(
+        {
+          nodes: [locatedNode, unlocatedNode],
+          links: [{source: "B", target: "C"}],
+          flatNodes: {B: locatedNode, C: unlocatedNode},
+        },
+        map,
+      ),
+    ).not.toThrow();
+
+    expect(map.echarts.appendData).toHaveBeenCalledWith(
+      expect.objectContaining({seriesIndex: 1, data: []}),
+    );
+    document.body.removeChild(container);
   });
 });
 
@@ -4079,4 +4322,46 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
     );
     expect(Object.keys(mergeGraph.data.flatNodes)).toEqual(["C", "D", "A", "B"]);
   });
+});
+test("mergeData adds newly accepted located nodes to existing flatNodes", () => {
+  const mergeGraph = new NetJSONGraphCore({
+    nodes: [{id: "A"}, {id: "B"}],
+    links: [{source: "A", target: "B"}],
+  });
+  mergeGraph.setUtils();
+
+  const existingA = {
+    id: "A",
+    properties: {location: {lat: 1, lng: 2}},
+  };
+
+  mergeGraph.data = {
+    nodes: [{id: "A"}, {id: "B"}],
+    links: [{source: "A", target: "B"}],
+    flatNodes: {A: existingA},
+  };
+
+  mergeGraph.utils.mergeData = NetJSONGraphRender.prototype.mergeData;
+
+  const nodeC = {
+    id: "C",
+    properties: {location: {lat: 5, lng: 6}},
+  };
+  const nodeD = {
+    id: "D",
+    properties: {location: {lat: 7, lng: 8}},
+  };
+
+  mergeGraph.utils.mergeData(
+    {
+      nodes: [nodeC, nodeD],
+      links: [{source: "C", target: "D"}],
+    },
+    mergeGraph,
+  );
+
+  expect(mergeGraph.data.flatNodes.A).toBe(existingA);
+  expect(mergeGraph.data.flatNodes.C).toEqual(nodeC);
+  expect(mergeGraph.data.flatNodes.D).toEqual(nodeD);
+  expect(mergeGraph.data.flatNodes.B).toBeUndefined();
 });

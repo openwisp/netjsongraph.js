@@ -212,11 +212,15 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
       }
 
       const nodeSet = new Set();
+      const existingNodeInterfaces = new Map();
 
-      // Include existing nodes so links between old and new nodes are retained (append mode only)
+      // Include existing nodes and their interface addresses in append mode.
       if (!override && self.data && self.data.nodes) {
         self.data.nodes.forEach((node) => {
           nodeSet.add(node.id);
+          (node.local_addresses || []).forEach((address) => {
+            existingNodeInterfaces.set(address, node.id);
+          });
         });
       }
 
@@ -233,11 +237,31 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
       // Filter links: only keep links where both source and target exist in nodeSet
       // Populate canonical link keys in the index
       const validLinks = [];
+      const seenLinkKeys = new Set();
+
+      if (!override && self.data && Array.isArray(self.data.links)) {
+        self.data.links.forEach((link) => {
+          seenLinkKeys.add(`${link.source}~${link.target}`);
+        });
+      }
+
       processedData.links.forEach((link) => {
+        if (existingNodeInterfaces.has(link.source)) {
+          link.source = existingNodeInterfaces.get(link.source);
+        }
+        if (existingNodeInterfaces.has(link.target)) {
+          link.target = existingNodeInterfaces.get(link.target);
+        }
+
         if (nodeSet.has(link.source) && nodeSet.has(link.target)) {
-          const key = `${link.source}~${link.target}`;
-          self.nodeLinkIndex[key] = link;
-          validLinks.push(link);
+          if (link.source !== link.target) {
+            const key = `${link.source}~${link.target}`;
+            if (!seenLinkKeys.has(key)) {
+              seenLinkKeys.add(key);
+              self.nodeLinkIndex[key] = link;
+              validLinks.push(link);
+            }
+          }
         } else {
           // Warn on missing source or target nodes
           const missing = [];
