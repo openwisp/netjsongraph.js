@@ -1848,6 +1848,16 @@ class NetJSONGraphUtil {
     }
     node.properties.location = location;
     entry.value = [location.lng, location.lat];
+    // After overrideData, self.data holds other node objects than nodeLinkIndex,
+    // redraws and clustering read the location from self.data
+    const dataNode = this.data?.nodes?.find((n) => n.id === id);
+    if (dataNode) {
+      dataNode.location = location;
+      if (dataNode.properties) {
+        dataNode.properties.location = location;
+      }
+      delete dataNode._origLocation;
+    }
     this.nodeLinkIndex[id].location = location;
     if (!this.nodeLinkIndex[id].properties) {
       return;

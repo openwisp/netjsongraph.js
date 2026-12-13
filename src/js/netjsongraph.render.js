@@ -803,7 +803,10 @@ class NetJSONGraphRender {
       if (clusteringApplies()) {
         redraw();
       }
-      self.utils.updateLabelVisibility(self, true);
+      const popup = self.leaflet.currentPopup;
+      const popupShown =
+        Boolean(popup) && popup.getElement?.()?.style.display !== "none";
+      self.utils.updateLabelVisibility(self, !popupShown);
       updateZoomControls();
     };
 
@@ -859,8 +862,17 @@ class NetJSONGraphRender {
           (node) => !boundsDataSet.has(node.id),
         );
         const removableNodes = new Set(nonCommonNodes.map((n) => n.id));
+        const keptNodes = JSONData.nodes.filter((node) => !removableNodes.has(node.id));
+        // Clustering the whole map again is costly when nothing has changed
+        if (
+          !nodes.length &&
+          !links.length &&
+          keptNodes.length === JSONData.nodes.length
+        ) {
+          return;
+        }
 
-        JSONData.nodes = JSONData.nodes.filter((node) => !removableNodes.has(node.id));
+        JSONData.nodes = keptNodes;
         self.bboxData.nodes = self.bboxData.nodes.concat(nodes);
         self.bboxData.links = self.bboxData.links.concat(links);
         JSONData = {
