@@ -276,20 +276,6 @@ class NetJSONGraphGUI {
   }
 
   /**
-   * Canonical lookup order for a node's location. `prepareData` normalizes a
-   * node by setting `properties.location = node.location`, so the
-   * post-pipeline value lives on `properties.location`; we read it first
-   * and fall back to the top-level NetJSON field for nodes that bypass
-   * `prepareData`.
-   *
-   * @param {Object} node
-   * @returns {{lat: number, lng: number}|undefined}
-   */
-  getNodeLocation(node) {
-    return node?.properties?.location || node?.location;
-  }
-
-  /**
    * Load and display a Leaflet popup for a node on the map.
    *
    * Resolves `mapOptions.nodePopup.content`:
@@ -319,7 +305,7 @@ class NetJSONGraphGUI {
       console.error("Leaflet map not available. Cannot load popup.");
       return;
     }
-    const nodeLocation = this.getNodeLocation(node);
+    const nodeLocation = self.utils.getNodeLocation(node);
     if (!nodeLocation) {
       console.error("Node location not available. Cannot load popup.");
       return;
@@ -417,11 +403,17 @@ class NetJSONGraphGUI {
       // marker and the popup tip so neither can intercept clicks on the node.
       popupConfig.offset = [0, -(markerSize / 2 + 10)];
     }
+    const {closeOnClick = self.leaflet.options?.closePopupOnClick ?? true} =
+      popupConfig;
+    // Leaflet would also close it on clicks on clusters, mapRender closes it
+    // on the other clicks on the map
     const popup = window.L.popup({
       ...popupConfig,
+      closeOnClick: false,
     })
       .setLatLng(nodeLocation)
       .setContent(popupContent);
+    popup.configCloseOnClick = closeOnClick;
     const popupNodeId = node && node.id != null ? String(node.id) : null;
 
     popup.on("remove", () => {
@@ -456,9 +448,9 @@ class NetJSONGraphGUI {
     popup.nodeId = popupNodeId;
     // Leaflet pans to fit the popup while opening it, which must not happen
     // when the popup is hidden in a cluster, the autoPan of the config is kept
-    popup.autoPan = popup.options.autoPan;
+    popup.configAutoPan = popup.options.autoPan;
     popup.options.autoPan =
-      popup.autoPan && !self.utils.isClustered(self.clusters || [], popupNodeId);
+      popup.configAutoPan && !self.utils.isClustered(self.clusters || [], popupNodeId);
     self.leaflet.currentPopup = popup;
     popup.openOn(self.leaflet);
     // Hide tooltip and labels while the popup is open
@@ -500,7 +492,7 @@ class NetJSONGraphGUI {
   createDefaultPopupContent(node) {
     const popupContent = document.createElement("div");
     popupContent.classList.add("default-popup");
-    const location = this.getNodeLocation(node);
+    const location = this.self.utils.getNodeLocation(node);
     const lat = Number(location?.lat);
     const lng = Number(location?.lng);
     const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);

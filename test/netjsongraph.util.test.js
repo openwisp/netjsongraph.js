@@ -1,6 +1,6 @@
 import L from "leaflet";
 import getLeaflet from "../src/js/leaflet-loader";
-import NetJSONGraphUtil, {getClusteringCutoff} from "../src/js/netjsongraph.util";
+import NetJSONGraphUtil from "../src/js/netjsongraph.util";
 import {geojsonToNetjson} from "../src/js/netjsongraph.geojson";
 
 // Lets a test choose the Leaflet found by the library, none by default
@@ -562,7 +562,7 @@ describe("Test URL fragment utilities", () => {
   test("getUnclusteredZoom stops at the max zoom when it is below disableClusteringAtLevel", () => {
     // At the same location, the nodes are clustered at every zoom of the map
     const {nodes, self, remove} = realMapWithTwoNodes({maxZoom: 6});
-    expect(getClusteringCutoff(self)).toBe(6);
+    expect(utils.getClusteringCutoff(self)).toBe(6);
     expect(utils.getUnclusteredZoom(self, nodes[0], 3)).toBe(6);
     // Also when clustering is never disabled
     self.config.disableClusteringAtLevel = Infinity;
@@ -1663,7 +1663,7 @@ describe("updateClusteredPopup", () => {
     };
     const self = {
       leaflet: {currentPopup: popup},
-      utils: {setTooltipVisibility: jest.fn()},
+      utils: {setTooltipVisibility: jest.fn(), updateLabelVisibility: jest.fn()},
     };
     return {util, element, popup, self};
   };

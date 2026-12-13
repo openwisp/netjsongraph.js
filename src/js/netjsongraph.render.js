@@ -15,7 +15,6 @@ import {
   isPolygon,
   updatePolygonOverlays,
 } from "./netjsongraph.geojson";
-import {getClusteringCutoff} from "./netjsongraph.util";
 
 use([
   GraphChart,
@@ -757,7 +756,10 @@ class NetJSONGraphRender {
     const redraw = () => {
       let clusters = [];
       let data = JSONData;
-      if (clusteringApplies() && self.leaflet.getZoom() < getClusteringCutoff(self)) {
+      if (
+        clusteringApplies() &&
+        self.leaflet.getZoom() < self.utils.getClusteringCutoff(self)
+      ) {
         const nodeData = self.utils.makeCluster(self);
         clusters = nodeData.clusters;
         data = {
@@ -766,15 +768,11 @@ class NetJSONGraphRender {
           links: nodeData.nonClusterLinks,
         };
       }
-      if (typeof self.utils.clearHighlight === "function") {
-        self.utils.clearHighlight.call(self);
-      }
+      self.utils.clearHighlight.call(self);
       self.echarts.setOption(self.utils.generateMapOption(data, self, clusters));
       updatePolygonOverlays(self, clusters);
       self.clusters = clusters;
-      if (typeof self.utils.updateClusteredPopup === "function") {
-        self.utils.updateClusteredPopup(self, clusters);
-      }
+      self.utils.updateClusteredPopup(self, clusters);
     };
 
     // Zoom in/out buttons disabled only when it is equal to min/max zoomlevel
@@ -807,6 +805,17 @@ class NetJSONGraphRender {
       }
       self.utils.updateLabelVisibility(self, true);
       updateZoomControls();
+    };
+
+    const onPreclick = (event) => {
+      const popup = self.leaflet.currentPopup;
+      // Leaflet passes a copy of the click, which keeps its timestamp
+      const clusterClick =
+        self.clusterClickEvent != null &&
+        event.originalEvent?.timeStamp === self.clusterClickEvent.timeStamp;
+      if (popup?.configCloseOnClick && !clusterClick) {
+        popup.close();
+      }
     };
 
     const onMoveEnd = async () => {
@@ -869,30 +878,9 @@ class NetJSONGraphRender {
     // earlier render clustered
     self.clusters = [];
     if (clusteringApplies()) {
-      let {clusters, nonClusterNodes, nonClusterLinks} = self.utils.makeCluster(self);
-
-      // Only show clusters below disableClusteringAtLevel and the max zoom
-      if (self.leaflet.getZoom() >= getClusteringCutoff(self)) {
-        clusters = [];
-        nonClusterNodes = JSONData.nodes;
-        nonClusterLinks = JSONData.links;
-      }
-
-      self.echarts.setOption(
-        self.utils.generateMapOption(
-          {
-            ...JSONData,
-            nodes: nonClusterNodes,
-            links: nonClusterLinks,
-          },
-          self,
-          clusters,
-        ),
-      );
-      updatePolygonOverlays(self, clusters);
-      // Lets the restored element of the URL be shown without zooming when it
-      // is not clustered
-      self.clusters = clusters;
+      // Also sets the clusters, which lets the restored element of the URL be
+      // shown without zooming when it is not clustered
+      redraw();
       self.utils.updateLabelVisibility(self, true);
     }
     // Clusters may appear after the first draw, when fetched nodes exceed the
@@ -906,9 +894,9 @@ class NetJSONGraphRender {
           params.componentSubType === "effectScatter") &&
         params.data?.cluster
       ) {
-        // Leaflet would close the open popup, whose node may be in this
-        // cluster, and remove the node from the URL
-        params.event?.event?.stopPropagation();
+        // The click only zooms in, it must not close the open popup, whose
+        // node may be in this cluster, nor remove the node from the URL
+        self.clusterClickEvent = params.event?.event;
         const currentZoom = self.leaflet.getZoom();
         const targetZoom = Math.min(currentZoom + 2, self.leaflet.getMaxZoom());
 
@@ -916,15 +904,13 @@ class NetJSONGraphRender {
       }
     };
     self.echarts.on("click", self.clusterClickHandler);
-    self.mapHandlers = {zoomend: onZoomEnd, moveend: onMoveEnd};
+    self.mapHandlers = {zoomend: onZoomEnd, moveend: onMoveEnd, preclick: onPreclick};
     Object.entries(self.mapHandlers).forEach(([event, handler]) => {
       self.leaflet.on(event, handler);
     });
     updateZoomControls();
     // A popup kept open from before a data update follows the new clusters
-    if (typeof self.utils.updateClusteredPopup === "function") {
-      self.utils.updateClusteredPopup(self, self.clusters);
-    }
+    self.utils.updateClusteredPopup(self, self.clusters);
 
     self.utils.setupHashChangeHandler(self);
     self.event.emit("onLoad");

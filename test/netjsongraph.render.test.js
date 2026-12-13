@@ -1217,6 +1217,8 @@ describe("Test disableClusteringAtLevel: 0", () => {
         },
       },
       utils: {
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((obj1, obj2) => ({...obj1, ...obj2})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({nodes: [], links: []})),
@@ -1335,6 +1337,8 @@ describe("Test leaflet zoomend handler and zoom control state", () => {
         },
       },
       utils: {
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((obj1, obj2) => ({...obj1, ...obj2})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({nodes: [], links: []})),
@@ -1480,6 +1484,8 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
         },
       },
       utils: {
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({
           nodes: [
@@ -1914,6 +1920,8 @@ describe("map series ids and name fallbacks", () => {
         },
       },
       utils: {
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({nodes: [], links: []})),
@@ -1986,6 +1994,8 @@ describe("mapRender label and tooltip interaction (emphasis behavior)", () => {
         },
       },
       utils: {
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({nodes: [], links: []})),
@@ -2198,6 +2208,8 @@ describe("mapRender clustering label visibility", () => {
         },
       },
       utils: {
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({
@@ -2209,6 +2221,7 @@ describe("mapRender clustering label visibility", () => {
           series: [{id: "geo-map", label: {show: true, silent: true}}],
         })),
         echartsSetOption: jest.fn((opt) => mockSelf.echarts.setOption(opt)),
+        getClusteringCutoff: NetJSONGraphUtil.prototype.getClusteringCutoff,
         makeCluster: jest.fn(() => ({
           clusters: [],
           nonClusterNodes: [{id: "n1", properties: {location: {lat: 10, lng: 20}}}],
@@ -2341,6 +2354,8 @@ const renderPolygonMap = ({
       _api: {getCoordinateSystems: jest.fn(() => [{getLeaflet: () => leaflet}])},
     },
     utils: {
+      clearHighlight: jest.fn(),
+      updateClusteredPopup: jest.fn(),
       deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
       isGeoJSON: jest.fn(() => true),
       geojsonToNetjson: jest.fn(() => ({nodes, links: []})),
@@ -2349,6 +2364,7 @@ const renderPolygonMap = ({
       echartsSetOption: jest.fn(),
       setupHashChangeHandler: jest.fn(),
       updateLabelVisibility: jest.fn(),
+      getClusteringCutoff: NetJSONGraphUtil.prototype.getClusteringCutoff,
       ...utils,
     },
     event: {emit: jest.fn()},
@@ -2429,31 +2445,40 @@ describe("mapRender hides clustered polygons", () => {
     expect(updateClusteredPopup).toHaveBeenLastCalledWith(self, []);
   });
 
-  test("clicking a cluster zooms in without letting Leaflet close the open popup", () => {
+  test("clicking a cluster zooms in and keeps the open popup without hiding the click", () => {
     const setView = jest.fn();
     const makeCluster = jest.fn(() => ({
       clusters: [],
       nonClusterNodes: [area, point],
       nonClusterLinks: [],
     }));
-    const {self} = renderPolygonMap({
+    const {self, capturedEvents} = renderPolygonMap({
       zoom: 5,
       nodes: [area, point],
       config: clustering,
       utils: {makeCluster},
       leaflet: {setView},
     });
+    const popup = {configCloseOnClick: true, close: jest.fn()};
+    self.leaflet.currentPopup = popup;
     const [, clusterClick] = self.echarts.on.mock.calls.find(
       ([event, handler]) => event === "click" && handler !== self.echartsClickHandler,
     );
     const stopPropagation = jest.fn();
+    const click = {type: "click", timeStamp: 1000, stopPropagation};
     clusterClick({
       componentSubType: "scatter",
       data: {cluster: true, value: [1, 2]},
-      event: {event: {stopPropagation}},
+      event: {event: click},
     });
-    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    // Like Leaflet, preclick gets a copy of the click
+    capturedEvents.preclick({originalEvent: {...click, type: "preclick"}});
+    expect(stopPropagation).not.toHaveBeenCalled();
+    expect(popup.close).not.toHaveBeenCalled();
     expect(setView).toHaveBeenCalledWith([2, 1], 7);
+    // A later click elsewhere on the map closes the popup
+    capturedEvents.preclick({originalEvent: {type: "preclick", timeStamp: 1100}});
+    expect(popup.close).toHaveBeenCalledTimes(1);
   });
 
   test("viewport data turns clustering on and off with the clustering threshold", async () => {
@@ -2577,6 +2602,8 @@ describe("mapRender hides clustered polygons", () => {
       nodes: [area, point],
       config: {...clustering, clusteringThreshold: 1},
       utils: {
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         generateMapOption,
         makeCluster: jest.fn(() => ({
           clusters: [{cluster: true, childNodes: [area, point]}],
@@ -2661,6 +2688,8 @@ describe("mapRender hides clustered polygons", () => {
       nodes: [area, point],
       config: clustering,
       utils: {
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         generateMapOption,
         makeCluster: jest.fn(() => ({
           clusters: [{cluster: true, childNodes: [area, point]}],
@@ -2692,6 +2721,8 @@ describe("mapRender hides clustered polygons", () => {
       config: clustering,
       leaflet: {getMaxZoom: jest.fn(() => 6)},
       utils: {
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         generateMapOption,
         makeCluster: jest.fn(() => ({
           clusters: [{cluster: true, childNodes: [area, point]}],
