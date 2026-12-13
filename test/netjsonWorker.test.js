@@ -460,6 +460,17 @@ describe("Some separated operations with netjson", () => {
     }
   });
 });
+describe("NetJSON multi-interface edge cases", () => {
+  test("preserves links when endpoint IDs match inherited object properties", () => {
+    const JSONData = {
+      links: [{source: 0, target: "toString"}],
+      nodeInterfaces: {},
+    };
+
+    expect(changeInterfaceID(JSONData)).toEqual([{source: 0, target: "toString"}]);
+  });
+});
+
 describe("Overall operation with netjson", () => {
   test("Deal with raw JSONData", () => {
     rawJSONData.forEach((value, key) => {

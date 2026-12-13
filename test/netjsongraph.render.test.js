@@ -10,9 +10,7 @@ const {dealJSONData} = require("../src/js/netjsonWorker");
 const multipleInterfacesFixture = require("../public/assets/data/netjson-multipleInterfaces.json");
 
 const createUpdateLabelVisibilityMock = () =>
-  jest.fn((self, show) =>
-    new NetJSONGraphUtil().updateLabelVisibility(self, show),
-  );
+  jest.fn((self, show) => new NetJSONGraphUtil().updateLabelVisibility(self, show));
 
 const JSONFILE = "test";
 const JSONData = {
@@ -227,17 +225,12 @@ describe("highlight click handling", () => {
       dataIndex: 3,
     });
     expect(echarts.off).toHaveBeenCalledWith("click", previousClickHandler);
-    expect(echarts.on).toHaveBeenCalledWith(
-      "click",
-      mockSelf.echartsClickHandler,
-    );
+    expect(echarts.on).toHaveBeenCalledWith("click", mockSelf.echartsClickHandler);
   });
 
   test("derives border opacity from hex and RGB fill colors", () => {
     const render = new NetJSONGraphRender();
-    expect(render.getColorWithOpacity("#abc", 0.25)).toBe(
-      "rgba(170, 187, 204, 0.25)",
-    );
+    expect(render.getColorWithOpacity("#abc", 0.25)).toBe("rgba(170, 187, 204, 0.25)");
     expect(render.getColorWithOpacity("rgb(21, 102, 169)", 0.5)).toBe(
       "rgba(21, 102, 169, 0.5)",
     );
@@ -341,31 +334,13 @@ describe("highlight click handling", () => {
     );
     const size = {viewSize: [200, 100], contentSize: [80, 40]};
     expect(
-      tooltip.position(
-        [100, 50],
-        {componentSubType: "scatter"},
-        null,
-        null,
-        size,
-      ),
+      tooltip.position([100, 50], {componentSubType: "scatter"}, null, null, size),
     ).toBe("right");
     expect(
-      tooltip.position(
-        [180, 50],
-        {componentSubType: "scatter"},
-        null,
-        null,
-        size,
-      ),
+      tooltip.position([180, 50], {componentSubType: "scatter"}, null, null, size),
     ).toBe("left");
     expect(
-      tooltip.position(
-        [180, 50],
-        {componentSubType: "lines"},
-        null,
-        null,
-        size,
-      ),
+      tooltip.position([180, 50], {componentSubType: "lines"}, null, null, size),
     ).toEqual([90, 30]);
   });
 });
@@ -650,12 +625,8 @@ describe("Test deal data by worker", () => {
           graphMI.nodeLinkIndex["172.31.2.100~172.31.0.5"]
         ) {
           try {
-            expect(
-              graphMI.nodeLinkIndex["172.31.2.100~172.31.0.5"],
-            ).toBeDefined();
-            expect(
-              graphMI.nodeLinkIndex["172.31.0.5~172.31.1.100"],
-            ).toBeDefined();
+            expect(graphMI.nodeLinkIndex["172.31.2.100~172.31.0.5"]).toBeDefined();
+            expect(graphMI.nodeLinkIndex["172.31.0.5~172.31.1.100"]).toBeDefined();
             expect(graphMI.data.links.length).toBe(2);
             resolve();
           } catch (error) {
@@ -740,9 +711,7 @@ describe("Test deal data by worker", () => {
       const processedArg = testCallback.mock.calls[0][0];
       expect(processedArg).toBeDefined();
       expect(processedArg).not.toBe(fixtureData);
-      const processedNodeIds = new Set(
-        processedArg.nodes.map((node) => node.id),
-      );
+      const processedNodeIds = new Set(processedArg.nodes.map((node) => node.id));
       // The Worker rewrote every link endpoint to a canonical node ID;
       // the original input addressed links by interface
       processedArg.links.forEach((link) => {
@@ -755,8 +724,8 @@ describe("Test deal data by worker", () => {
       expect(callbackObservedIndex["172.31.0.5~172.31.1.100"]).toBeDefined();
 
       // Verify callback observed correct number of canonical links
-      const canonicalLinkCount = Object.keys(callbackObservedIndex).filter(
-        (key) => key.includes("~"),
+      const canonicalLinkCount = Object.keys(callbackObservedIndex).filter((key) =>
+        key.includes("~"),
       ).length;
       expect(canonicalLinkCount).toBe(2);
 
@@ -835,12 +804,8 @@ describe("Test deal data by worker", () => {
       expect(graphAppend.nodeLinkIndex["existing1~existing2"]).toBeDefined();
 
       // Verify canonical links from Worker are added
-      expect(
-        graphAppend.nodeLinkIndex["172.31.2.100~172.31.0.5"],
-      ).toBeDefined();
-      expect(
-        graphAppend.nodeLinkIndex["172.31.0.5~172.31.1.100"],
-      ).toBeDefined();
+      expect(graphAppend.nodeLinkIndex["172.31.2.100~172.31.0.5"]).toBeDefined();
+      expect(graphAppend.nodeLinkIndex["172.31.0.5~172.31.1.100"]).toBeDefined();
     } finally {
       window.Worker = originalWorker;
     }
@@ -871,8 +836,7 @@ describe("Test deal data by worker", () => {
                   })),
                   links: this.receivedData.links.map((link) => ({
                     ...link,
-                    source:
-                      link.source === "172.31.0.1" ? "node-new-1" : link.source,
+                    source: link.source === "172.31.0.1" ? "node-new-1" : link.source,
                   })),
                 };
                 callback({data: processed});
@@ -928,9 +892,7 @@ describe("Test deal data by worker", () => {
 
       // Verify the cross-link between existing and new nodes is retained
       // Note: the mock worker converts 172.31.0.1 to node-new-1
-      expect(
-        graphCrossLink.nodeLinkIndex["node-new-1~existing-node"],
-      ).toBeDefined();
+      expect(graphCrossLink.nodeLinkIndex["node-new-1~existing-node"]).toBeDefined();
       expect(graphCrossLink.nodeLinkIndex["existing-node"]).toBeDefined();
     } finally {
       window.Worker = originalWorker;
@@ -997,12 +959,8 @@ describe("Test deal data by worker", () => {
       expect(graphReplace.nodeLinkIndex["old-link"]).toBeUndefined();
 
       // Verify new canonical entries are present
-      expect(
-        graphReplace.nodeLinkIndex["172.31.2.100~172.31.0.5"],
-      ).toBeDefined();
-      expect(
-        graphReplace.nodeLinkIndex["172.31.0.5~172.31.1.100"],
-      ).toBeDefined();
+      expect(graphReplace.nodeLinkIndex["172.31.2.100~172.31.0.5"]).toBeDefined();
+      expect(graphReplace.nodeLinkIndex["172.31.0.5~172.31.1.100"]).toBeDefined();
     } finally {
       window.Worker = originalWorker;
     }
@@ -1023,10 +981,7 @@ describe("Test deal data by worker", () => {
         renderMethods[name] = NetJSONGraphRender.prototype[name];
       }
     });
-    graphMap.utils = Object.assign(
-      Object.create(graphMap.utils),
-      renderMethods,
-    );
+    graphMap.utils = Object.assign(Object.create(graphMap.utils), renderMethods);
     graphMap.setUtils();
     graphMap.event = graphMap.utils.createEvent();
 
@@ -1130,10 +1085,7 @@ describe("Test deal data by worker", () => {
         renderMethods[name] = NetJSONGraphRender.prototype[name];
       }
     });
-    graphAppend.utils = Object.assign(
-      Object.create(graphAppend.utils),
-      renderMethods,
-    );
+    graphAppend.utils = Object.assign(Object.create(graphAppend.utils), renderMethods);
     graphAppend.setUtils();
     graphAppend.event = graphAppend.utils.createEvent();
 
@@ -1172,35 +1124,28 @@ describe("Test deal data by worker", () => {
               this.receivedData = JSON.parse(JSON.stringify(data));
             }),
             onmessage: jest.fn(),
-            addEventListener: jest.fn(
-              function emitTransformed(event, callback) {
-                if (event === "message") {
-                  // Clone and transform incoming node ID: incoming-original -> incoming-canonical
-                  const processed = JSON.parse(
-                    JSON.stringify(this.receivedData),
-                  );
-                  processed.nodes = processed.nodes.map((node) => ({
-                    ...node,
-                    id:
-                      node.id === "incoming-original"
-                        ? "incoming-canonical"
-                        : node.id,
-                  }));
-                  processed.links = processed.links.map((link) => ({
-                    ...link,
-                    source:
-                      link.source === "incoming-original"
-                        ? "incoming-canonical"
-                        : link.source,
-                    target:
-                      link.target === "incoming-original"
-                        ? "incoming-canonical"
-                        : link.target,
-                  }));
-                  callback({data: processed});
-                }
-              },
-            ),
+            addEventListener: jest.fn(function emitTransformed(event, callback) {
+              if (event === "message") {
+                // Clone and transform incoming node ID: incoming-original -> incoming-canonical
+                const processed = JSON.parse(JSON.stringify(this.receivedData));
+                processed.nodes = processed.nodes.map((node) => ({
+                  ...node,
+                  id: node.id === "incoming-original" ? "incoming-canonical" : node.id,
+                }));
+                processed.links = processed.links.map((link) => ({
+                  ...link,
+                  source:
+                    link.source === "incoming-original"
+                      ? "incoming-canonical"
+                      : link.source,
+                  target:
+                    link.target === "incoming-original"
+                      ? "incoming-canonical"
+                      : link.target,
+                }));
+                callback({data: processed});
+              }
+            }),
           };
         }
         return originalWorker(url);
@@ -1213,20 +1158,12 @@ describe("Test deal data by worker", () => {
       };
 
       // Append through the JSONDataUpdate path (override = false)
-      await graphAppend.utils.JSONDataUpdate.call(
-        graphAppend,
-        appendData,
-        false,
-      );
+      await graphAppend.utils.JSONDataUpdate.call(graphAppend, appendData, false);
 
       const graphNodes = graphAppend.data.nodes;
       const existingInGraph = graphNodes.find((n) => n.id === "existing-node");
-      const canonicalInGraph = graphNodes.find(
-        (n) => n.id === "incoming-canonical",
-      );
-      const originalInGraph = graphNodes.find(
-        (n) => n.id === "incoming-original",
-      );
+      const canonicalInGraph = graphNodes.find((n) => n.id === "incoming-canonical");
+      const originalInGraph = graphNodes.find((n) => n.id === "incoming-original");
 
       // The existing node remains
       expect(existingInGraph).toBeDefined();
@@ -1239,9 +1176,7 @@ describe("Test deal data by worker", () => {
       expect(originalInGraph).toBeUndefined();
 
       // nodeLinkIndex references the exact graph objects
-      expect(graphAppend.nodeLinkIndex["incoming-canonical"]).toBe(
-        canonicalInGraph,
-      );
+      expect(graphAppend.nodeLinkIndex["incoming-canonical"]).toBe(canonicalInGraph);
       expect(graphAppend.nodeLinkIndex["existing-node"]).toBe(existingInGraph);
 
       // afterUpdate was called
@@ -1537,14 +1472,7 @@ describe("Test paginatedDataParse", () => {
   test("Should return the data", () => {
     paginatedDataParse.call(graph, param).then((data) => {
       expect(data).toEqual({
-        nodes: [
-          {id: "1"},
-          {id: "2"},
-          {id: "3"},
-          {id: "4"},
-          {id: "5"},
-          {id: "6"},
-        ],
+        nodes: [{id: "1"}, {id: "2"}, {id: "3"}, {id: "4"}, {id: "5"}, {id: "6"}],
         links: [],
       });
     });
@@ -1720,9 +1648,7 @@ describe("Test when invalid data is passed", () => {
   test("Handle the error", async () => {
     await map.render();
     expect(console.error).toHaveBeenCalled();
-    expect(console.error).toHaveBeenCalledWith(
-      new Error("Invalid data format!"),
-    );
+    expect(console.error).toHaveBeenCalledWith(new Error("Invalid data format!"));
   });
 });
 
@@ -1791,10 +1717,7 @@ describe("generateMapOption - node processing and dynamic styling", () => {
             data: [
               {
                 node: source,
-                value: [
-                  source.properties.location.lng,
-                  source.properties.location.lat,
-                ],
+                value: [source.properties.location.lng, source.properties.location.lat],
               },
             ],
           },
@@ -2163,9 +2086,7 @@ describe("Test clustering", () => {
         setOption: jest.fn(),
         on: jest.fn(),
         _api: {
-          getCoordinateSystems: jest.fn(() => [
-            {getLeaflet: () => mockLeaflet},
-          ]),
+          getCoordinateSystems: jest.fn(() => [{getLeaflet: () => mockLeaflet}]),
         },
       },
       utils: {
@@ -2664,9 +2585,7 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
         setOption: jest.fn(),
         on: jest.fn(),
         _api: {
-          getCoordinateSystems: jest.fn(() => [
-            {getLeaflet: () => mockLeaflet},
-          ]),
+          getCoordinateSystems: jest.fn(() => [{getLeaflet: () => mockLeaflet}]),
         },
       },
       utils: {
@@ -2751,8 +2670,7 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
     });
 
     // The B-C link should reach map option generation with both endpoints cached.
-    const [updatedData] =
-      mockSelf.utils.generateMapOption.mock.calls.slice(-1)[0];
+    const [updatedData] = mockSelf.utils.generateMapOption.mock.calls.slice(-1)[0];
     expect(updatedData.links).toContainEqual({source: "B", target: "C"});
     expect(updatedData.flatNodes).toHaveProperty("B");
     expect(updatedData.flatNodes).toHaveProperty("C");
@@ -3194,9 +3112,7 @@ describe("mapRender label and tooltip interaction (emphasis behavior)", () => {
         setOption: jest.fn(),
         on: jest.fn(), // Needed for hover test
         _api: {
-          getCoordinateSystems: jest.fn(() => [
-            {getLeaflet: () => mockLeaflet},
-          ]),
+          getCoordinateSystems: jest.fn(() => [{getLeaflet: () => mockLeaflet}]),
         },
       },
       utils: {
@@ -3227,23 +3143,21 @@ describe("mapRender label and tooltip interaction (emphasis behavior)", () => {
     // The post-render visibility block must produce a setOption call with show:true.
     // It is distinguishable from the echartsSetOption pass-through by the presence of
     // emphasis.label.show (which the mock's generateMapOption return value does not include).
-    const visibilityCall = mockSelf.echarts.setOption.mock.calls.find(
-      (call) => {
-        const opt = call[0];
-        return (
-          opt.series &&
-          opt.series.some(
-            (s) =>
-              s.id === "geo-map" &&
-              s.label &&
-              s.label.show === true &&
-              s.emphasis &&
-              s.emphasis.label &&
-              s.emphasis.label.show === false,
-          )
-        );
-      },
-    );
+    const visibilityCall = mockSelf.echarts.setOption.mock.calls.find((call) => {
+      const opt = call[0];
+      return (
+        opt.series &&
+        opt.series.some(
+          (s) =>
+            s.id === "geo-map" &&
+            s.label &&
+            s.label.show === true &&
+            s.emphasis &&
+            s.emphasis.label &&
+            s.emphasis.label.show === false,
+        )
+      );
+    });
     expect(visibilityCall).toBeDefined();
   });
 
@@ -3303,9 +3217,7 @@ describe("mapRender label and tooltip interaction (emphasis behavior)", () => {
       );
     });
     expect(disableLabelsCall).toBeDefined();
-    const disabledSeries = disableLabelsCall[0].series.find(
-      (s) => s.id === "geo-map",
-    );
+    const disabledSeries = disableLabelsCall[0].series.find((s) => s.id === "geo-map");
     expect(disabledSeries.label.show).toBe(false);
     expect(disabledSeries.emphasis.label.show).toBe(false);
     // 4. Verify labels remain disabled even at high zoom levels (zoomend handler)
@@ -3324,11 +3236,8 @@ describe("mapRender label and tooltip interaction (emphasis behavior)", () => {
     // 5. Verify labels remain disabled even at low zoom levels
     mockLeaflet.getZoom.mockReturnValue(5); // Low zoom
     zoomHandler();
-    const lowZoomSetOptionCall =
-      mockSelf.echarts.setOption.mock.calls.at(-1)[0];
-    const lowZoomSeries = lowZoomSetOptionCall.series.find(
-      (s) => s.id === "geo-map",
-    );
+    const lowZoomSetOptionCall = mockSelf.echarts.setOption.mock.calls.at(-1)[0];
+    const lowZoomSeries = lowZoomSetOptionCall.series.find((s) => s.id === "geo-map");
     expect(lowZoomSeries.label.show).toBe(false);
   });
 
@@ -3415,9 +3324,7 @@ describe("mapRender clustering label visibility", () => {
         setOption: jest.fn(),
         on: jest.fn(),
         _api: {
-          getCoordinateSystems: jest.fn(() => [
-            {getLeaflet: () => mockLeaflet},
-          ]),
+          getCoordinateSystems: jest.fn(() => [{getLeaflet: () => mockLeaflet}]),
         },
       },
       utils: {
@@ -3434,9 +3341,7 @@ describe("mapRender clustering label visibility", () => {
         echartsSetOption: jest.fn((opt) => mockSelf.echarts.setOption(opt)),
         makeCluster: jest.fn(() => ({
           clusters: [],
-          nonClusterNodes: [
-            {id: "n1", properties: {location: {lat: 10, lng: 20}}},
-          ],
+          nonClusterNodes: [{id: "n1", properties: {location: {lat: 10, lng: 20}}}],
           nonClusterLinks: [],
         })),
         setupHashChangeHandler: jest.fn(),
@@ -3585,10 +3490,7 @@ const renderPolygonMap = ({
     event: {emit: jest.fn()},
     ...selfOverrides,
   };
-  new NetJSONGraphRender().mapRender(
-    {type: "FeatureCollection", features},
-    self,
-  );
+  new NetJSONGraphRender().mapRender({type: "FeatureCollection", features}, self);
   return {self, leaflet, layers, shown, capturedEvents, clickHandlers};
 };
 
@@ -3657,9 +3559,7 @@ describe("mapRender hides clustered polygons", () => {
       config: {...clustering, loadMoreAtZoomLevel: 9, prepareData: jest.fn()},
       utils: {
         makeCluster,
-        getBBoxData: jest.fn(() =>
-          Promise.resolve({nodes: [fetched], links: []}),
-        ),
+        getBBoxData: jest.fn(() => Promise.resolve({nodes: [fetched], links: []})),
       },
       leaflet: {getBounds: jest.fn(() => ({}))},
       self: {
@@ -3799,9 +3699,7 @@ describe("Polygon clicks are forwarded to ECharts", () => {
     });
     expect(handlers.mouseover).toBeInstanceOf(Function);
     handlers.mouseover();
-    expect(
-      self.echarts.dispatchAction.mock.calls.map(([action]) => action),
-    ).toEqual([
+    expect(self.echarts.dispatchAction.mock.calls.map(([action]) => action)).toEqual([
       {type: "highlight", seriesIndex: 0, dataIndex: 1},
       {type: "showTip", seriesIndex: 0, dataIndex: 1},
     ]);
@@ -3993,12 +3891,8 @@ describe("Test nodePopup on node and link click", () => {
     expect(customPopupGraph.config.mapOptions.nodePopup.content).toBe(
       customContentHandler,
     );
-    expect(customPopupGraph.config.mapOptions.nodePopup.onOpen).toBe(
-      onOpenHandler,
-    );
-    expect(customPopupGraph.config.mapOptions.nodePopup.config.autoPan).toBe(
-      false,
-    );
+    expect(customPopupGraph.config.mapOptions.nodePopup.onOpen).toBe(onOpenHandler);
+    expect(customPopupGraph.config.mapOptions.nodePopup.config.autoPan).toBe(false);
     expect(customPopupGraph.config.mapOptions.nodePopup.config.offset).toEqual([
       10, 20,
     ]);
@@ -4026,12 +3920,10 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
       },
     });
     const drawn = [];
-    const geoJSONSpy = jest
-      .spyOn(L, "geoJSON")
-      .mockImplementation((collection) => {
-        drawn.push(...collection.features.map((feature) => feature.id));
-        return {addTo: jest.fn().mockReturnThis()};
-      });
+    const geoJSONSpy = jest.spyOn(L, "geoJSON").mockImplementation((collection) => {
+      drawn.push(...collection.features.map((feature) => feature.id));
+      return {addTo: jest.fn().mockReturnThis()};
+    });
     const map = new NetJSONGraphCore({
       type: "FeatureCollection",
       features: [area("area-1", 0), area("area-2", 1), area("area-3", 2)],
@@ -4045,6 +3937,7 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
       map.setConfig({
         maxPointsFetched: 2,
         onRender: jest.fn(),
+        onUpdate: jest.fn(),
         onReady: jest.fn(),
         onLoad: jest.fn(),
         render: (data, self) => {
@@ -4067,12 +3960,30 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
     class MockBundledWorker {
       constructor() {
         this.onmessage = null;
+        this.listeners = {message: []};
+      }
+
+      addEventListener(type, listener) {
+        if (!this.listeners[type]) {
+          this.listeners[type] = [];
+        }
+        this.listeners[type].push(listener);
+        if (type === "message") {
+          const payload = JSON.parse(JSON.stringify(this.receivedData));
+          const processed = dealJSONData(payload);
+          listener({data: processed});
+        }
+      }
+
+      removeEventListener(type, listener) {
+        if (!this.listeners[type]) {
+          return;
+        }
+        this.listeners[type] = this.listeners[type].filter((fn) => fn !== listener);
       }
 
       postMessage(msg) {
-        if (this.onmessage) {
-          this.onmessage({data: dealJSONData(msg)});
-        }
+        this.receivedData = JSON.parse(JSON.stringify(msg));
       }
 
       terminate() {}
@@ -4084,6 +3995,7 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
         links: [],
       });
       workerGraph.setConfig({
+        onUpdate: jest.fn(),
         dealDataByWorker: true,
         render: jest.fn(),
         afterUpdate: jest.fn(),
@@ -4092,21 +4004,21 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
         onRender: jest.fn(),
       });
       workerGraph.setUtils();
+      workerGraph.utils.updateMetadata = jest.fn();
+      workerGraph.utils.render = jest.fn();
+      workerGraph.utils.addData = NetJSONGraphRender.prototype.addData;
+      workerGraph.utils.mergeData = NetJSONGraphRender.prototype.mergeData;
+      workerGraph.data = {nodes: [{id: "init"}], links: []};
       workerGraph.nodeLinkIndex = {init: workerGraph.data.nodes[0]};
 
-      await workerGraph.utils.JSONDataUpdate(
+      await workerGraph.utils.JSONDataUpdate.call(
+        workerGraph,
         {
           type: "NetworkGraph",
-          nodes: [
-            {id: 0},
-            {id: "other"},
-            {id: "1"},
-            {id: "23"},
-            {id: "12"},
-            {id: "3"},
-          ],
+          nodes: [{id: 0}, {id: "other"}, {id: "1"}, {id: "23"}, {id: "12"}, {id: "3"}],
           links: [
             {source: 0, target: "other"},
+            {source: 0, target: 0},
             {source: "1", target: "23"},
             {source: "12", target: "3"},
           ],
@@ -4119,7 +4031,8 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
         {source: "12", target: "3"},
       ]);
 
-      await workerGraph.utils.JSONDataUpdate(
+      await workerGraph.utils.JSONDataUpdate.call(
+        workerGraph,
         {
           type: "NetworkGraph",
           nodes: [{id: "extra"}],
@@ -4143,10 +4056,16 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
       nodes: [{id: "A"}, {id: "B"}],
       links: [{source: "A", target: "B"}],
     });
-    mergeGraph.data.flatNodes = {
-      A: {id: "A", properties: {location: {lat: 1, lng: 2}}},
-      B: {id: "B", properties: {location: {lat: 3, lng: 4}}},
+    mergeGraph.setUtils();
+    mergeGraph.data = {
+      nodes: [{id: "A"}, {id: "B"}],
+      links: [{source: "A", target: "B"}],
+      flatNodes: {
+        A: {id: "A", properties: {location: {lat: 1, lng: 2}}},
+        B: {id: "B", properties: {location: {lat: 3, lng: 4}}},
+      },
     };
+    mergeGraph.utils.mergeData = NetJSONGraphRender.prototype.mergeData;
     mergeGraph.utils.mergeData(
       {
         nodes: [{id: "C"}, {id: "D"}],
@@ -4158,11 +4077,6 @@ describe("addPolygonOverlays with maxPointsFetched", () => {
       },
       mergeGraph,
     );
-    expect(Object.keys(mergeGraph.data.flatNodes)).toEqual([
-      "C",
-      "D",
-      "A",
-      "B",
-    ]);
+    expect(Object.keys(mergeGraph.data.flatNodes)).toEqual(["C", "D", "A", "B"]);
   });
 });

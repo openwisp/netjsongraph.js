@@ -256,12 +256,9 @@ describe("Test URL fragment utilities", () => {
   });
 
   test("Test parseUrlFragments parses multiple fragments and decodes values", () => {
-    window.location.hash =
-      "#id=geoMap&nodeId=abc%3A123;id=indoorMap&nodeId=indoorNode";
+    window.location.hash = "#id=geoMap&nodeId=abc%3A123;id=indoorMap&nodeId=indoorNode";
     const fragments = utils.parseUrlFragments();
-    expect(Object.keys(fragments).sort()).toEqual(
-      ["geoMap", "indoorMap"].sort(),
-    );
+    expect(Object.keys(fragments).sort()).toEqual(["geoMap", "indoorMap"].sort());
     expect(fragments.geoMap.get("nodeId")).toBe("abc:123");
     expect(fragments.indoorMap.get("nodeId")).toBe("indoorNode");
   });
@@ -319,9 +316,7 @@ describe("Test URL fragment utilities", () => {
       nodeLinkIndex: {[nodes[0].id]: nodes[0]},
     };
     utils.addActionToUrl(self, {seriesType: "scatter", data: {node: nodes[0]}});
-    expect(utils.parseUrlFragments().geoMap.get("nodeId")).toBe(
-      "polygon_area1",
-    );
+    expect(utils.parseUrlFragments().geoMap.get("nodeId")).toBe("polygon_area1");
   });
 
   test("Test addActionToUrl adds a new fragment with nodeId for a link", () => {
@@ -421,10 +416,7 @@ describe("Test URL fragment utilities", () => {
       location: {lat: 1, lng: 1},
       properties: {_featureType: "Polygon", _featureIndex: 1, name: "Area"},
     };
-    const features = [
-      {properties: {name: "Point"}},
-      {properties: {name: "Area"}},
-    ];
+    const features = [{properties: {name: "Point"}}, {properties: {name: "Area"}}];
     const self = {
       config: {
         render: "map",
@@ -873,11 +865,7 @@ describe("Test removeUrlFragment with paramName argument", () => {
     util.updateUrlFragments = jest.fn();
     util.removeUrlFragment.call(util, "geoMap", "nodeId");
     // After deletion, only `id` would remain → entire entry should be gone.
-    expect(util.updateUrlFragments).toHaveBeenCalledWith(
-      {},
-      {id: "geoMap"},
-      true,
-    );
+    expect(util.updateUrlFragments).toHaveBeenCalledWith({}, {id: "geoMap"}, true);
   });
 
   test("removeUrlFragment keeps an id-only fragment when preserveFragment is true", () => {
@@ -905,11 +893,7 @@ describe("Test removeUrlFragment with paramName argument", () => {
     }));
     util.updateUrlFragments = jest.fn();
     util.removeUrlFragment.call(util, "indoorMap", null, false, false);
-    expect(util.updateUrlFragments).toHaveBeenCalledWith(
-      {},
-      {id: "indoorMap"},
-      false,
-    );
+    expect(util.updateUrlFragments).toHaveBeenCalledWith({}, {id: "indoorMap"}, false);
   });
 });
 
@@ -1286,9 +1270,7 @@ describe("Test updateLabelVisibility utility method", () => {
         getZoom: jest.fn(() => 5),
       },
     };
-    const consoleWarnSpy = jest
-      .spyOn(console, "warn")
-      .mockImplementation(() => {});
+    const consoleWarnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
     util.updateLabelVisibility.call(util, mockSelf, true);
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "updateLabelVisibility: ECharts instance not ready",

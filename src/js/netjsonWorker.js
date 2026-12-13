@@ -55,9 +55,7 @@ const operations = {
       const targetNode = JSONData.flatNodes[link.target];
       if (sourceNode && targetNode) {
         if (sourceNode.id === targetNode.id) {
-          console.error(
-            `Link source and target (${sourceNode.id}) are duplicated!`,
-          );
+          console.error(`Link source and target (${sourceNode.id}) are duplicated!`);
           return;
         }
 
@@ -98,11 +96,22 @@ const operations = {
     for (let i = copyLinks.length - 1; i >= 0; i -= 1) {
       const link = copyLinks[i];
 
-      if (link.source && link.target) {
-        if (JSONData.nodeInterfaces[link.source]) {
+      if (
+        link.source !== undefined &&
+        link.source !== null &&
+        link.target !== undefined &&
+        link.target !== null
+      ) {
+        if (
+          Object.prototype.hasOwnProperty.call(JSONData.nodeInterfaces, link.source) &&
+          JSONData.nodeInterfaces[link.source]
+        ) {
           link.source = JSONData.nodeInterfaces[link.source].id;
         }
-        if (JSONData.nodeInterfaces[link.target]) {
+        if (
+          Object.prototype.hasOwnProperty.call(JSONData.nodeInterfaces, link.target) &&
+          JSONData.nodeInterfaces[link.target]
+        ) {
           link.target = JSONData.nodeInterfaces[link.target].id;
         }
         if (link.source === link.target) {
@@ -144,9 +153,7 @@ const operations = {
       if (flag) {
         copyArr.splice(i, 1);
       } else {
-        const value = JSON.stringify(
-          ordered ? tempValueArr : tempValueArr.sort(),
-        );
+        const value = JSON.stringify(ordered ? tempValueArr : tempValueArr.sort());
         if (tempStack.indexOf(value) !== -1) {
           copyArr.splice(i, 1);
         } else {

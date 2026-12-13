@@ -184,9 +184,7 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
 
     expect(self.data.nodes).toHaveLength(2);
     expect(self.data.nodes.find((node) => node.id === 0)).toBe(originalNode);
-    expect(self.data.nodes.find((node) => node.id === 0).label).toBe(
-      "Original",
-    );
+    expect(self.data.nodes.find((node) => node.id === 0).label).toBe("Original");
     expect(self.data.nodes.find((node) => node.id === 1).label).toBe("New");
   });
 
@@ -230,12 +228,8 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
 
       expect(self.data.nodes).toHaveLength(3);
       expect(self.data.nodes.filter((node) => node.id === "B")).toHaveLength(1);
-      expect(self.data.nodes.find((node) => node.id === "B")).toBe(
-        firstIncoming,
-      );
-      expect(self.data.nodes.find((node) => node.id === 0).label).toBe(
-        "Zero Node",
-      );
+      expect(self.data.nodes.find((node) => node.id === "B")).toBe(firstIncoming);
+      expect(self.data.nodes.find((node) => node.id === 0).label).toBe("Zero Node");
     } finally {
       warnSpy.mockRestore();
     }
