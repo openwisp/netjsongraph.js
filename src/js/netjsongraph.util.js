@@ -1602,18 +1602,19 @@ class NetJSONGraphUtil {
     if (startZoom < cutoff && !isClusteredAt(startZoom)) {
       return startZoom;
     }
-    // Zooming in moves nodes apart, so the zoom levels above are binary searched
+    // Zooming in moves nodes apart, so the zoom levels above are binary searched.
+    const base = zoomSnap ? Math.floor(startZoom / zoomSnap) * zoomSnap : startZoom;
     let low = 1;
-    let high = Math.max(0, Math.ceil((cutoff - startZoom) / step));
+    let high = Math.ceil((cutoff - base) / step);
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      if (isClusteredAt(startZoom + middle * step)) {
+      if (isClusteredAt(base + middle * step)) {
         low = middle + 1;
       } else {
         high = middle;
       }
     }
-    const zoom = startZoom + low * step;
+    const zoom = base + low * step;
     if (zoom < cutoff) {
       return zoom;
     }
