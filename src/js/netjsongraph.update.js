@@ -53,7 +53,8 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
 
       if (
         !window.history.state ||
-        (window.history.state && window.history.state.searchValue !== searchValue)
+        (window.history.state &&
+          window.history.state.searchValue !== searchValue)
       ) {
         window.history.pushState({searchValue}, "");
         return self.utils.JSONDataUpdate.call(
@@ -201,6 +202,30 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
         return;
       }
 
+      // Reject malformed entries before modifying the existing index.
+      const hasValidNodes = e.data.nodes.every(
+        (node) => node && typeof node === "object" && node.id != null,
+      );
+      const hasValidLinks = e.data.links.every(
+        (link) =>
+          link &&
+          typeof link === "object" &&
+          link.source != null &&
+          link.target != null,
+      );
+
+      if (!hasValidNodes || !hasValidLinks) {
+        console.error(
+          "Malformed Worker response received during graph update; falling back.",
+        );
+        if (callback) {
+          callback();
+        } else if (self.utils.isNetJSON(self.data)) {
+          self.utils.updateMetadata.call(self);
+        }
+        return;
+      }
+
       // Worker returned valid NetJSON response
       const processedData = e.data;
 
@@ -246,10 +271,16 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
       }
 
       processedData.links.forEach((link) => {
-        if (existingNodeInterfaces.has(link.source)) {
+        if (
+          !nodeSet.has(link.source) &&
+          existingNodeInterfaces.has(link.source)
+        ) {
           link.source = existingNodeInterfaces.get(link.source);
         }
-        if (existingNodeInterfaces.has(link.target)) {
+        if (
+          !nodeSet.has(link.target) &&
+          existingNodeInterfaces.has(link.target)
+        ) {
           link.target = existingNodeInterfaces.get(link.target);
         }
 
