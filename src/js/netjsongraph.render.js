@@ -778,6 +778,9 @@ class NetJSONGraphRender {
       const bounds = self.leaflet.getBounds();
       const removeBBoxData = () => {
         const removeNodes = new Set(self.bboxData.nodes);
+        const removeNodeIds = new Set(
+          self.bboxData.nodes.map((node) => node.id),
+        );
         const removeLinks = new Set(self.bboxData.links);
 
         JSONData = {
@@ -785,6 +788,11 @@ class NetJSONGraphRender {
           nodes: JSONData.nodes.filter((node) => !removeNodes.has(node)),
           links: JSONData.links.filter((link) => !removeLinks.has(link)),
         };
+        if (JSONData.flatNodes) {
+          removeNodeIds.forEach((nodeId) => {
+            delete JSONData.flatNodes[nodeId];
+          });
+        }
 
         self.data = JSONData;
         if (typeof self.utils.clearHighlight === "function") {
@@ -976,6 +984,19 @@ class NetJSONGraphRender {
           renderFlatNodes[node.id] = node;
         }
       });
+      (self.data && self.data.nodes ? self.data.nodes : []).forEach((node) => {
+        if (
+          node &&
+          node.id != null &&
+          node.properties &&
+          node.properties.location &&
+          node.properties.location.lat != null &&
+          node.properties.location.lng != null &&
+          !Object.prototype.hasOwnProperty.call(renderFlatNodes, node.id)
+        ) {
+          renderFlatNodes[node.id] = node;
+        }
+      });
       Object.assign(renderFlatNodes, (self.data && self.data.flatNodes) || {});
       Object.keys(renderFlatNodes).forEach((nodeId) => {
         const node = renderFlatNodes[nodeId];
@@ -1008,6 +1029,32 @@ class NetJSONGraphRender {
       // Worker chunk-only cache (which contains only appended nodes with properties).
       // This ensures link endpoint resolution works for both old and new nodes.
       if (self.data) {
+        // Recalculate link counts from the complete merged graph.
+        const locatedNodes = new Map(
+          self.data.nodes
+            .filter(
+              (node) =>
+                node.properties &&
+                node.properties.location &&
+                node.properties.location.lat != null &&
+                node.properties.location.lng != null,
+            )
+            .map((node) => [node.id, node]),
+        );
+        const linkCounts = new Map();
+        self.data.links.forEach((link) => {
+          const sourceNode = locatedNodes.get(link.source);
+          const targetNode = locatedNodes.get(link.target);
+          if (!sourceNode || !targetNode || sourceNode.id === targetNode.id) {
+            return;
+          }
+          linkCounts.set(sourceNode.id, (linkCounts.get(sourceNode.id) || 0) + 1);
+          linkCounts.set(targetNode.id, (linkCounts.get(targetNode.id) || 0) + 1);
+        });
+        locatedNodes.forEach((node) => {
+          node.linkCount = linkCounts.get(node.id) || 0;
+        });
+
         self.data.flatNodes = {};
         if (self.data.nodes) {
           self.data.nodes.forEach((node) => {

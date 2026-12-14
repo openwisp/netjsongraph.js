@@ -969,6 +969,64 @@ describe("Test deal data by worker", () => {
     }
   });
 
+  test("Test F4: Direct node IDs take precedence over retained interface aliases", () => {
+    const appendGraph = new NetJSONGraphCore("test");
+    appendGraph.event = appendGraph.utils.createEvent();
+    const originalWorker = window.Worker;
+
+    try {
+      window.Worker = jest.fn(() => ({
+        postMessage: jest.fn(),
+        addEventListener: jest.fn((event, callback) => {
+          if (event === "message") {
+            callback({
+              data: {
+                nodes: [{id: "B"}, {id: "C"}],
+                links: [{source: "B", target: "C"}],
+              },
+            });
+          }
+        }),
+      }));
+
+      appendGraph.setConfig({
+        dealDataByWorker: "customWorker.js",
+        render: () => {},
+        afterUpdate: () => {},
+        onRender: () => {},
+        onReady: () => {},
+        onLoad: () => {},
+        onInit: () => {},
+        onUpdate: () => {},
+      });
+      appendGraph.setUtils();
+
+      const existingNode = {id: "A", local_addresses: ["B"]};
+      appendGraph.data = {nodes: [existingNode], links: []};
+      appendGraph.nodeLinkIndex = {A: existingNode};
+
+      const callback = jest.fn();
+
+      appendGraph.utils.dealDataByWorker.call(
+        appendGraph,
+        {
+          nodes: [{id: "B"}, {id: "C"}],
+          links: [{source: "B", target: "C"}],
+        },
+        "customWorker.js",
+        callback,
+        false,
+      );
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback.mock.calls[0][0].links).toEqual([
+        {source: "B", target: "C"},
+      ]);
+    } finally {
+      window.Worker = originalWorker;
+    }
+  });
+
   test("Test F3: Appending data removes self-loops after interface canonicalization", () => {
     const appendGraph = new NetJSONGraphCore("test");
     appendGraph.event = appendGraph.utils.createEvent();
@@ -1201,6 +1259,70 @@ describe("Test deal data by worker", () => {
     });
   });
 
+
+  test("Test K: Append seeds renderFlatNodes from self.data.nodes when flatNodes caches are absent", () => {
+    const graphMap = new NetJSONGraphCore("test");
+    graphMap.event = graphMap.utils.createEvent();
+
+    const renderMethods = {};
+    Object.getOwnPropertyNames(NetJSONGraphRender.prototype).forEach((name) => {
+      if (name !== "constructor") {
+        renderMethods[name] = NetJSONGraphRender.prototype[name];
+      }
+    });
+    graphMap.utils = Object.assign(Object.create(graphMap.utils), renderMethods);
+    graphMap.setUtils();
+
+    graphMap.setConfig({
+      render: graphMap.utils.mapRender,
+      afterUpdate: () => {},
+      onRender: () => {},
+      onReady: () => {},
+      onLoad: () => {},
+      onInit: () => {},
+      onUpdate: () => {},
+    });
+
+    graphMap.echarts = {
+      setOption: jest.fn(),
+      appendData: jest.fn(),
+      getModel: () => ({
+        getSeriesByIndex: () => ({
+          getData: () => ({count: () => 0}),
+        }),
+      }),
+    };
+    graphMap.leaflet = {};
+
+    const nodeA = {
+      id: "A",
+      label: "Node A",
+      properties: {location: {lat: 10, lng: 20}},
+    };
+    const nodeB = {
+      id: "B",
+      label: "Node B",
+      properties: {location: {lat: 11, lng: 21}},
+    };
+
+    graphMap.data = {
+      nodes: [nodeA],
+      links: [],
+    };
+
+    const appendData = {
+      nodes: [nodeB],
+      links: [{source: "A", target: "B"}],
+    };
+
+    graphMap.utils.appendData(appendData, graphMap);
+
+    expect(graphMap.data.flatNodes).toBeDefined();
+    expect(graphMap.data.flatNodes.A).toBeDefined();
+    expect(graphMap.data.flatNodes.B).toBeDefined();
+    expect(graphMap.data.flatNodes.A.id).toBe("A");
+    expect(graphMap.data.flatNodes.B.id).toBe("B");
+  });
   test("Test H: JSONDataUpdate append mode applies Worker-transformed data, not original input", async () => {
     // Integration test through JSONDataUpdate(override = false): the graph must
     // end up containing the Worker response, never the original input.
@@ -1389,6 +1511,57 @@ describe("Test deal data by worker", () => {
       // Verify the existing node is still in the index (not replaced by incoming duplicate)
       expect(graphDupNode.nodeLinkIndex["node-1"]).toBeDefined();
       expect(graphDupNode.nodeLinkIndex["node-1"].label).toBe("existing");
+    } finally {
+      window.Worker = originalWorker;
+    }
+  });
+
+  test("Malformed Worker response preserves index and falls back to parsed data", () => {
+    const graphMalformed = new NetJSONGraphCore("test");
+    graphMalformed.event = graphMalformed.utils.createEvent();
+
+    const originalWorker = window.Worker;
+    const existingIndex = {
+      "existing-node": {id: "existing-node"},
+    };
+
+    try {
+      window.Worker = jest.fn(() => ({
+        postMessage: jest.fn(),
+        addEventListener: jest.fn((event, callback) => {
+          if (event === "message") {
+            callback({data: {nodes: [null], links: []}});
+          }
+        }),
+      }));
+
+      graphMalformed.setConfig({
+        dealDataByWorker: "malformedWorker.js",
+        render: () => {},
+        afterUpdate: () => {},
+        onRender: () => {},
+        onReady: () => {},
+        onLoad: () => {},
+        onInit: () => {},
+        onUpdate: () => {},
+      });
+      graphMalformed.setUtils();
+      graphMalformed.nodeLinkIndex = existingIndex;
+
+      const testCallback = jest.fn();
+
+      expect(() => {
+        graphMalformed.utils.dealDataByWorker.call(
+          graphMalformed,
+          {nodes: [{id: "parsed-node"}], links: []},
+          "malformedWorker.js",
+          testCallback,
+          true,
+        );
+      }).not.toThrow();
+
+      expect(graphMalformed.nodeLinkIndex).toBe(existingIndex);
+      expect(testCallback).toHaveBeenCalledWith();
     } finally {
       window.Worker = originalWorker;
     }
@@ -2484,6 +2657,108 @@ describe("Test clustering", () => {
     document.body.removeChild(container);
   });
 
+  test("appendData recalculates link counts across retained and incoming nodes", () => {
+    const map = new NetJSONGraphCore({nodes: [], links: []});
+    setUp(map);
+    document.body.appendChild(container);
+    map.leaflet = L.map("map", {
+      center: [51.505, -0.09],
+      zoom: 5,
+      maxZoom: 5,
+    });
+
+    const nodeA = {
+      id: "A",
+      properties: {location: {lat: 10, lng: 20}},
+      linkCount: 0,
+    };
+    const nodeB = {
+      id: "B",
+      properties: {location: {lat: 30, lng: 40}},
+      linkCount: 1,
+    };
+    const nodeC = {
+      id: "C",
+      properties: {location: {lat: 50, lng: 60}},
+      linkCount: 1,
+    };
+
+    map.data = {
+      nodes: [nodeA],
+      links: [],
+      flatNodes: {A: nodeA},
+    };
+
+    map.utils.appendData(
+      {
+        nodes: [nodeB, nodeC],
+        links: [
+          {source: "B", target: "C"},
+          {source: "B", target: "A"},
+        ],
+        flatNodes: {B: nodeB, C: nodeC},
+      },
+      map,
+    );
+
+    const counts = Object.fromEntries(
+      map.data.nodes.map((node) => [node.id, node.linkCount]),
+    );
+    expect(counts).toEqual({A: 1, B: 2, C: 1});
+    document.body.removeChild(container);
+  });
+
+  test("renders first appended links without a prebuilt flatNodes cache", () => {
+    const map = new NetJSONGraphCore({nodes: [], links: []});
+    setUp(map);
+    document.body.appendChild(container);
+    map.leaflet = L.map("map", {
+      center: [51.505, -0.09],
+      zoom: 5,
+      maxZoom: 5,
+    });
+
+    const existingNode = {
+      id: "A",
+      properties: {location: {lat: 10, lng: 20}},
+    };
+    const newNode = {
+      id: "B",
+      properties: {location: {lat: 30, lng: 40}},
+    };
+    const link = {source: "A", target: "B"};
+
+    map.data = {
+      nodes: [existingNode],
+      links: [],
+    };
+
+    map.utils.appendData(
+      {
+        nodes: [newNode],
+        links: [link],
+        flatNodes: {B: newNode},
+      },
+      map,
+    );
+
+    expect(map.echarts.appendData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        seriesIndex: 1,
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            coords: [
+              [20, 10],
+              [40, 30],
+            ],
+            link,
+          }),
+        ]),
+      }),
+    );
+    document.body.removeChild(container);
+  });
+
   test("skips appended links with unlocated endpoints", () => {
     const map = new NetJSONGraphCore({nodes: [], links: []});
     setUp(map);
@@ -2880,6 +3155,28 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
     expect(L.geoJSON).toHaveBeenCalled();
     expect(mockPolygonLayer.addTo).toHaveBeenCalledWith(mockLeaflet);
     expect(mockLeaflet.polygonGeoJSON).toBe(mockPolygonLayer);
+  });
+
+  test("moveend eviction removes bbox nodes from flatNodes", async () => {
+    mockSelf.hasMoreData = true;
+    mockLeaflet.getZoom.mockReturnValue(5);
+
+    renderInstance.mapRender(mockSelf.data, mockSelf);
+    mockSelf.data = {nodes: [], links: []};
+
+    await capturedEvents.moveend();
+
+    expect(mockSelf.data.flatNodes).toHaveProperty("B");
+    expect(mockSelf.data.flatNodes).toHaveProperty("C");
+
+    mockLeaflet.getZoom.mockReturnValue(2);
+    await capturedEvents.moveend();
+
+    expect(mockSelf.data.nodes.map((node) => node.id)).toEqual([
+      "gjn_polygon_0",
+    ]);
+    expect(mockSelf.data.flatNodes).not.toHaveProperty("B");
+    expect(mockSelf.data.flatNodes).not.toHaveProperty("C");
   });
 
   test("moveend handler fetches bbox data and updates chart", async () => {
