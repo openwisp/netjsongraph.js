@@ -1791,7 +1791,11 @@ class NetJSONGraphUtil {
     const reachable = snap
       ? Math.min(maxZoom, Math.round(maxZoom / snap) * snap)
       : maxZoom;
-    return Math.min(disableClusteringAtLevel, reachable);
+    const cutoff = Math.min(disableClusteringAtLevel, reachable);
+    const steps = snap ? cutoff / snap : NaN;
+    return Math.abs(steps - Math.round(steps)) < 1e-9
+      ? Math.round(steps) * snap
+      : cutoff;
   }
 
   setupHashChangeHandler(self) {
