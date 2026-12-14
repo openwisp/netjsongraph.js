@@ -1782,9 +1782,16 @@ class NetJSONGraphUtil {
   getClusteringCutoff(self) {
     const {disableClusteringAtLevel} = self.config;
     const maxZoom = self.leaflet?.getMaxZoom?.();
-    return Number.isFinite(maxZoom)
-      ? Math.min(disableClusteringAtLevel, maxZoom)
-      : disableClusteringAtLevel;
+    if (!Number.isFinite(maxZoom)) {
+      return disableClusteringAtLevel;
+    }
+    // Leaflet rounds zooms to zoomSnap, so a maxZoom off that grid may not be reached
+    const snap =
+      getLeaflet(true)?.Browser?.any3d === false ? 1 : self.leaflet.options?.zoomSnap;
+    const reachable = snap
+      ? Math.min(maxZoom, Math.round(maxZoom / snap) * snap)
+      : maxZoom;
+    return Math.min(disableClusteringAtLevel, reachable);
   }
 
   setupHashChangeHandler(self) {
