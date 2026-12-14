@@ -1020,7 +1020,8 @@ describe("Chart Rendering Test", () => {
   }, 15000); // This test needs more time
 
   test("GeoJSON: clicking back reopens popup for every clicked polygon and point", async () => {
-    await driver.manage().window().setRect({width: 1280, height: 800});
+    // Tall enough to keep the clicked elements in the viewport of headless Chrome
+    await driver.manage().window().setRect({width: 1200, height: 900});
     await driver.get(urls.geoJson);
     await waitForPolygons(driver);
     // Both polygons and the point are shown, outside clusters, at zoom 4
@@ -1433,11 +1434,13 @@ describe("Chart Rendering Test", () => {
         container.style.width = mapWidth + "px";
         window._geoMap.echarts.resize();
         window._geoMap.leaflet.invalidateSize();
+        // Popups are shown only for nodes in the data of the map
+        const {id, location} = window._geoMap.data.nodes[0];
         return window._geoMap.gui.loadNodePopup({
           name: "Node 9",
-          id: "node_9",
+          id,
           label: "Node 9",
-          location: {lat: 0.10986321, lng: -1.15356445},
+          location,
         }).then(() => {
         const popup = window._geoMap.leaflet.currentPopup.getElement();
         const rows = [...popup.querySelectorAll(".njg-tooltip-item")];
