@@ -767,6 +767,15 @@ class NetJSONGraphRender {
           nodes: nodeData.nonClusterNodes,
           links: nodeData.nonClusterLinks,
         };
+      } else {
+        // makeCluster moved markers apart, they are drawn at their own location here
+        JSONData.nodes.forEach((node) => {
+          const location = self.utils.getNodeLocation(node);
+          if (node._origLocation && location) {
+            location.lat = node._origLocation.lat;
+            location.lng = node._origLocation.lng;
+          }
+        });
       }
       self.utils.clearHighlight.call(self);
       self.echarts.setOption(self.utils.generateMapOption(data, self, clusters));

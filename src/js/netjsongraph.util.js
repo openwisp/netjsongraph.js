@@ -1725,11 +1725,13 @@ class NetJSONGraphUtil {
     if (!element || popup.nodeId == null) {
       return;
     }
-    const clustered = this.isClustered(clusters, popup.nodeId);
-    element.style.display = clustered ? "none" : "";
-    if (!clustered) {
+    const node = self.data?.nodes?.find((n) => String(n.id) === popup.nodeId);
+    // The node may also have been removed, e.g. when loading the nodes of the
+    // viewport, its popup is shown again once the node is drawn
+    const hidden = !node || this.isClustered(clusters, popup.nodeId);
+    element.style.display = hidden ? "none" : "";
+    if (!hidden) {
       // makeCluster may have moved the marker since the popup was opened
-      const node = self.data?.nodes?.find((n) => String(n.id) === popup.nodeId);
       const location = this.getNodeLocation(node);
       if (location && !isPolygon(node)) {
         // Moving the popup must not pan the map after the zoom of the user
@@ -1738,10 +1740,10 @@ class NetJSONGraphUtil {
       }
     }
     // A hidden popup must not move the map to fit itself
-    popup.options.autoPan = !clustered && popup.configAutoPan;
+    popup.options.autoPan = !hidden && popup.configAutoPan;
     // The tooltip and labels of the map are hidden only while the popup is shown
-    self.utils.setTooltipVisibility(self, clustered);
-    self.utils.updateLabelVisibility(self, clustered);
+    self.utils.setTooltipVisibility(self, hidden);
+    self.utils.updateLabelVisibility(self, hidden);
   }
 
   /**

@@ -1020,7 +1020,7 @@ describe("Chart Rendering Test", () => {
   }, 15000); // This test needs more time
 
   test("GeoJSON: clicking back reopens popup for every clicked polygon and point", async () => {
-    await driver.manage().window().setSize(1280, 800);
+    await driver.manage().window().setRect({width: 1280, height: 800});
     await driver.get(urls.geoJson);
     await waitForPolygons(driver);
     // Both polygons and the point are shown, outside clusters, at zoom 4

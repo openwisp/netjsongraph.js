@@ -1663,6 +1663,7 @@ describe("updateClusteredPopup", () => {
     };
     const self = {
       leaflet: {currentPopup: popup},
+      data: {nodes: [{id: 1}]},
       utils: {setTooltipVisibility: jest.fn(), updateLabelVisibility: jest.fn()},
     };
     return {util, element, popup, self};
