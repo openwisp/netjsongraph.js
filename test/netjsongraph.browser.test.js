@@ -1020,101 +1020,106 @@ describe("Chart Rendering Test", () => {
   }, 15000); // This test needs more time
 
   test("GeoJSON: clicking back reopens popup for every clicked polygon and point", async () => {
-    // Tall enough to keep the clicked elements in the viewport of headless Chrome
-    await driver.manage().window().setRect({width: 1200, height: 900});
-    await driver.get(urls.geoJson);
-    await waitForPolygons(driver);
-    // Both polygons and the point are shown, outside clusters, at zoom 4
-    await driver.executeScript(
-      "window.map.leaflet.setView([30, 15], 4, {animate: false});",
-    );
-    const container = await getElementByCss(driver, ".ec-extension-leaflet", 2000);
-    const popupText = () =>
-      driver.executeScript(
-        'return document.querySelector(".leaflet-popup-content")?.textContent ?? null;',
+    try {
+      // Tall enough to keep the clicked elements in the viewport of headless Chrome
+      await driver.manage().window().setRect({width: 1200, height: 900});
+      await driver.get(urls.geoJson);
+      await waitForPolygons(driver);
+      // Both polygons and the point are shown, outside clusters, at zoom 4
+      await driver.executeScript(
+        "window.map.leaflet.setView([30, 15], 4, {animate: false});",
       );
-    const getZoom = () => driver.executeScript("return window.map.leaflet.getZoom();");
-    const clickNode = async (id) => {
-      // Opening a popup pans the map, wait for it before finding the node
-      await driver.sleep(500);
-      const {x, y} = await driver.executeScript(
-        `const {leaflet, data} = window.map;
-        const node = data.nodes.find((n) => n.id === arguments[0]);
-        const point = leaflet.latLngToContainerPoint(node.location);
-        const size = leaflet.getSize();
-        return {x: Math.round(point.x - size.x / 2), y: Math.round(point.y - size.y / 2)};`,
-        id,
+      const container = await getElementByCss(driver, ".ec-extension-leaflet", 2000);
+      const popupText = () =>
+        driver.executeScript(
+          'return document.querySelector(".leaflet-popup-content")?.textContent ?? null;',
+        );
+      const getZoom = () =>
+        driver.executeScript("return window.map.leaflet.getZoom();");
+      const clickNode = async (id) => {
+        // Opening a popup pans the map, wait for it before finding the node
+        await driver.sleep(500);
+        const {x, y} = await driver.executeScript(
+          `const {leaflet, data} = window.map;
+          const node = data.nodes.find((n) => n.id === arguments[0]);
+          const point = leaflet.latLngToContainerPoint(node.location);
+          const size = leaflet.getSize();
+          return {x: Math.round(point.x - size.x / 2), y: Math.round(point.y - size.y / 2)};`,
+          id,
+        );
+        await driver.actions().move({origin: container, x, y}).click().perform();
+        await driver.wait(
+          async () => (await driver.getCurrentUrl()).includes(`nodeId=${id}`),
+          2000,
+          `Timed out waiting for ${id} to be added to the URL`,
+        );
+      };
+      // Covers a polygon clicked after a polygon and after a point, whose
+      // previous entries were lost, and a point clicked after a polygon
+      const clicked = ["gjn_polygon_0", "gjn_polygon_1", "gjn_6", "gjn_polygon_0"];
+      // The clicks and the Back steps must run one after the other
+      await clicked.reduce(
+        (previous, id) => previous.then(() => clickNode(id)),
+        Promise.resolve(),
       );
-      await driver.actions().move({origin: container, x, y}).click().perform();
-      await driver.wait(
-        async () => (await driver.getCurrentUrl()).includes(`nodeId=${id}`),
-        2000,
-        `Timed out waiting for ${id} to be added to the URL`,
-      );
-    };
-    // Covers a polygon clicked after a polygon and after a point, whose
-    // previous entries were lost, and a point clicked after a polygon
-    const clicked = ["gjn_polygon_0", "gjn_polygon_1", "gjn_6", "gjn_polygon_0"];
-    // The clicks and the Back steps must run one after the other
-    await clicked.reduce(
-      (previous, id) => previous.then(() => clickNode(id)),
-      Promise.resolve(),
-    );
-    const goBackTo = async (id) => {
+      const goBackTo = async (id) => {
+        await driver.navigate().back();
+        await driver.wait(
+          async () => (await popupText())?.includes(id),
+          2000,
+          `Timed out waiting for the popup of ${id} after going back`,
+        );
+        expect(await driver.getCurrentUrl()).toContain(`nodeId=${id}`);
+        // The element is shown at the zoom chosen by the user, which is kept
+        expect(await getZoom()).toBe(4);
+      };
+      // Each Back reopens the element clicked before, newest first
+      await clicked
+        .slice(0, -1)
+        .reverse()
+        .reduce((previous, id) => previous.then(() => goBackTo(id)), Promise.resolve());
+      // Before the first click nothing was open
       await driver.navigate().back();
       await driver.wait(
-        async () => (await popupText())?.includes(id),
+        async () => (await popupText()) === null,
         2000,
-        `Timed out waiting for the popup of ${id} after going back`,
+        "Timed out waiting for the popup to close",
       );
-      expect(await driver.getCurrentUrl()).toContain(`nodeId=${id}`);
-      // The element is shown at the zoom chosen by the user, which is kept
+      // At zoom 3 the first clicked polygon is in a cluster, hence going
+      // forward to it zooms in to 4, at which it was clicked out of clusters
+      await driver.executeScript("window.map.leaflet.setZoom(3, {animate: false});");
+      await driver.navigate().forward();
+      await driver.wait(
+        async () => (await popupText())?.includes("gjn_polygon_0"),
+        2000,
+        "Timed out waiting for the popup of gjn_polygon_0 after going forward",
+      );
       expect(await getZoom()).toBe(4);
-    };
-    // Each Back reopens the element clicked before, newest first
-    await clicked
-      .slice(0, -1)
-      .reverse()
-      .reduce((previous, id) => previous.then(() => goBackTo(id)), Promise.resolve());
-    // Before the first click nothing was open
-    await driver.navigate().back();
-    await driver.wait(
-      async () => (await popupText()) === null,
-      2000,
-      "Timed out waiting for the popup to close",
-    );
-    // At zoom 3 the first clicked polygon is in a cluster, hence going
-    // forward to it zooms in to 4, at which it was clicked out of clusters
-    await driver.executeScript("window.map.leaflet.setZoom(3, {animate: false});");
-    await driver.navigate().forward();
-    await driver.wait(
-      async () => (await popupText())?.includes("gjn_polygon_0"),
-      2000,
-      "Timed out waiting for the popup of gjn_polygon_0 after going forward",
-    );
-    expect(await getZoom()).toBe(4);
-    // Without zoomOnRestore the view is not changed, hence the popup of the
-    // clustered polygon is opened hidden
-    await driver.executeScript(
-      `window.map.config.bookmarkableActions.zoomOnRestore = false;
-      window.map.leaflet.setZoom(3, {animate: false});`,
-    );
-    await driver.navigate().back();
-    await driver.navigate().forward();
-    await driver.wait(
-      async () => (await popupText())?.includes("gjn_polygon_0"),
-      2000,
-      "Timed out waiting for the popup of gjn_polygon_0 after going forward again",
-    );
-    expect(
+      // Without zoomOnRestore the view is not changed, hence the popup of the
+      // clustered polygon is opened hidden
       await driver.executeScript(
-        'return document.querySelector(".leaflet-popup").style.display;',
-      ),
-    ).toBe("none");
-    expect(await getZoom()).toBe(3);
-    const consoleErrors = await captureConsoleErrors(driver);
-    printConsoleErrors(consoleErrors);
-    expect(consoleErrors.length).toBe(0);
+        `window.map.config.bookmarkableActions.zoomOnRestore = false;
+        window.map.leaflet.setZoom(3, {animate: false});`,
+      );
+      await driver.navigate().back();
+      await driver.navigate().forward();
+      await driver.wait(
+        async () => (await popupText())?.includes("gjn_polygon_0"),
+        2000,
+        "Timed out waiting for the popup of gjn_polygon_0 after going forward again",
+      );
+      expect(
+        await driver.executeScript(
+          'return document.querySelector(".leaflet-popup").style.display;',
+        ),
+      ).toBe("none");
+      expect(await getZoom()).toBe(3);
+      const consoleErrors = await captureConsoleErrors(driver);
+      printConsoleErrors(consoleErrors);
+      expect(consoleErrors.length).toBe(0);
+    } finally {
+      await driver.manage().window().setRect({width: 1200, height: 800});
+    }
   }, 30000);
 
   test("renders Leaflet plugins and captures measurement clicks across the map", async () => {

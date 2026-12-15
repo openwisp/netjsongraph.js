@@ -305,9 +305,13 @@ class NetJSONGraphGUI {
       console.error("Leaflet map not available. Cannot load popup.");
       return;
     }
-    const nodeLocation = self.utils.getNodeLocation(node);
+    const nodeLocation = this.getNodeLocation(node);
     if (!nodeLocation) {
       console.error("Node location not available. Cannot load popup.");
+      return;
+    }
+    if (self.data?.nodes && !self.utils.findNode(self, node?.id)) {
+      console.error("Node not in the map data. Cannot load popup.");
       return;
     }
     const {bookmarkableActions: {id: bookmarkableActionId, preserveFragment} = {}} =
@@ -420,6 +424,9 @@ class NetJSONGraphGUI {
       if (self.leaflet.currentPopup !== popup) {
         return;
       }
+      if (String(self.restoredView?.nodeId) === popupNodeId) {
+        self.restoredView = null;
+      }
       // Restore the chart's own tooltip (we hid it while the popup was open).
       self.utils.setTooltipVisibility(self, true);
       self.utils.updateLabelVisibility(self, true);
@@ -478,6 +485,16 @@ class NetJSONGraphGUI {
   }
 
   /**
+   * Kept for 0.4.0 compatibility, see utils.getNodeLocation.
+   *
+   * @param {Object} node
+   * @returns {{lat: number, lng: number}|undefined}
+   */
+  getNodeLocation(node) {
+    return this.self.utils.getNodeLocation(node);
+  }
+
+  /**
    * Build the default popup body for a node: a `.default-popup` div with
    * `name`, `id`, `label`, and `location` rows (rendered only when present).
    * All values are written with `textContent`, so they are XSS-safe even if
@@ -492,7 +509,7 @@ class NetJSONGraphGUI {
   createDefaultPopupContent(node) {
     const popupContent = document.createElement("div");
     popupContent.classList.add("default-popup");
-    const location = this.self.utils.getNodeLocation(node);
+    const location = this.getNodeLocation(node);
     const lat = Number(location?.lat);
     const lng = Number(location?.lng);
     const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);

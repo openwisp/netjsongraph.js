@@ -156,6 +156,8 @@ class NetJSONGraphRender {
     self.echartsClickHandler = (params) => {
       const popupSelection = {};
       self.popupSelection = popupSelection;
+      // A new selection replaces the restored node
+      self.restoredView = null;
       const event = params.event && (params.event.event || params.event);
       const append = Boolean(event && (event.ctrlKey || event.metaKey));
       if (
@@ -716,6 +718,8 @@ class NetJSONGraphRender {
     });
     self.mapHandlers = {};
     self.viewportRequest = null;
+    self.restoredView = null;
+    self.popupAutoPanning = false;
 
     // Leaflet draws the shapes; ECharts handles their labels and interactions.
     if (self.originalGeoJSON) {
@@ -821,16 +825,25 @@ class NetJSONGraphRender {
 
     const onPreclick = (event) => {
       const popup = self.leaflet.currentPopup;
-      // Leaflet passes a copy of the click, which keeps its timestamp
+      // On touch, the click follows the cluster tap by up to 500 ms
+      const clickTime = event.originalEvent?.timeStamp;
+      const clusterClickTime = self.clusterClickEvent?.timeStamp;
       const clusterClick =
-        self.clusterClickEvent != null &&
-        event.originalEvent?.timeStamp === self.clusterClickEvent.timeStamp;
-      if (popup?.configCloseOnClick && !clusterClick) {
+        clickTime >= clusterClickTime && clickTime - clusterClickTime < 500;
+      if (clusterClick) {
+        self.clusterClickEvent = null;
+      }
+      // The polygon gets the same event first
+      const polygonClick =
+        event.originalEvent != null && event.originalEvent === self.polygonClickEvent;
+      if (popup?.configCloseOnClick && !clusterClick && !polygonClick) {
         popup.close();
       }
     };
 
     const onMoveEnd = async () => {
+      // A zero auto-pan fires moveend without movestart
+      self.popupAutoPanning = false;
       // A later move of the map or a new render makes this request obsolete
       const request = {};
       self.viewportRequest = request;
@@ -891,6 +904,7 @@ class NetJSONGraphRender {
         };
         self.data = JSONData;
         redraw();
+        self.utils.keepRestoredNodeUnclustered(self);
       } else if (self.hasMoreData && self.bboxData.nodes.length > 0) {
         removeBBoxData();
       }
@@ -925,7 +939,29 @@ class NetJSONGraphRender {
       }
     };
     self.echarts.on("click", self.clusterClickHandler);
-    self.mapHandlers = {zoomend: onZoomEnd, moveend: onMoveEnd, preclick: onPreclick};
+    // Moves other than the restore's own forget the restored view
+    const onAutoPanStart = () => {
+      self.popupAutoPanning = true;
+    };
+    const onMoveStart = () => {
+      if (self.movingForRestoredNode) {
+        return;
+      }
+      const autoPanOfRestoredNode =
+        self.popupAutoPanning &&
+        self.leaflet.currentPopup?.nodeId === String(self.restoredView?.nodeId);
+      self.popupAutoPanning = false;
+      if (!autoPanOfRestoredNode) {
+        self.restoredView = null;
+      }
+    };
+    self.mapHandlers = {
+      zoomend: onZoomEnd,
+      moveend: onMoveEnd,
+      preclick: onPreclick,
+      movestart: onMoveStart,
+      autopanstart: onAutoPanStart,
+    };
     Object.entries(self.mapHandlers).forEach(([event, handler]) => {
       self.leaflet.on(event, handler);
     });

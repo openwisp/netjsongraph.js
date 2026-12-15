@@ -148,6 +148,8 @@ export function geojsonToNetjson(geojson) {
 
   // Coordinate string → node id (deduplication across features)
   const coordMap = new Map();
+  const pointIds = new Set();
+  const nextSuffix = new Map();
   // Polygons have their own sequence of generated ids, hence they do not
   // shift the generated ids of the other nodes, which may be bookmarked.
   let polygonCount = 0;
@@ -178,7 +180,18 @@ export function geojsonToNetjson(geojson) {
     if (coordMap.has(key)) {
       return coordMap.get(key); // reuse existing node id
     }
-    const id = addNode(coord, baseProps, "", `gjn_${nodes.length - polygonCount}`);
+    let id = addNode(coord, baseProps, "", `gjn_${nodes.length - polygonCount}`);
+    // Points of a feature share its id
+    if (pointIds.has(id)) {
+      let n = nextSuffix.get(id) ?? 2;
+      while (pointIds.has(`${id}_${n}`)) {
+        n += 1;
+      }
+      nextSuffix.set(id, n + 1);
+      id = `${id}_${n}`;
+      nodes[nodes.length - 1].id = id;
+    }
+    pointIds.add(id);
     coordMap.set(key, id);
     return id;
   };
@@ -421,7 +434,12 @@ export function addPolygonOverlays(self, nodes = self.data?.nodes || []) {
             active ? {type: "showTip", ...target} : {type: "hideTip"},
           );
         };
-        layer.on("preclick", L.DomEvent.stopPropagation);
+        // Keep the open popup when the polygon's popup replaces it
+        layer.on("preclick", (event) => {
+          if (self.config.mapOptions?.nodePopup?.show) {
+            self.polygonClickEvent = event.originalEvent;
+          }
+        });
         layer.on("click", (event) => clickPolygonNode(self, feature, event));
         layer.on("mouseover", () => hover(true));
         layer.on("mouseout", () => hover(false));

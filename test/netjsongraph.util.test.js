@@ -585,7 +585,7 @@ describe("Test URL fragment utilities", () => {
     // The node is out of the view
     contains.mockReturnValue(false);
     utils.applyUrlFragmentState(self, true);
-    expect(self.leaflet.panTo).toHaveBeenCalledWith([0, 0]);
+    expect(self.leaflet.panTo).toHaveBeenCalledWith([0, 0], {animate: false});
     expect(self.leaflet.setView).not.toHaveBeenCalled();
     // The node is clustered, zooming in from 11 shows it on its own at 13
     self.clusters = [{cluster: true, childNodes: [node]}];
@@ -780,6 +780,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-1": node,
@@ -819,6 +821,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-1~node-2": {id: "node-1~node-2", location: {lat: 12, lng: 22}},
@@ -863,6 +867,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-3": node,
@@ -902,6 +908,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-4": node,
@@ -941,6 +949,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {},
       leaflet: {
@@ -984,6 +994,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-5": node,
@@ -1660,6 +1672,7 @@ describe("updateClusteredPopup", () => {
       options: {},
       getElement: () => element,
       remove: jest.fn(),
+      update: jest.fn(),
     };
     const self = {
       leaflet: {currentPopup: popup},

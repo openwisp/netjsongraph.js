@@ -803,6 +803,7 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
       },
     });
     testGraph.setUtils();
+    testGraph.data = {nodes: [{id: "node-1", location: {lat: 10, lng: 20}}], links: []};
   });
 
   afterEach(() => {
@@ -849,6 +850,7 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
     testGraph.utils.updateLabelVisibility = jest.fn();
     testGraph.utils.setTooltipVisibility = jest.fn();
     const node = {id: "node-1", location: {lat: 10, lng: 20}};
+    testGraph.data = {nodes: [node], links: []};
     testGraph.clusters = [{cluster: true, childNodes: [node]}];
     await testGraph.gui.loadNodePopup(node);
     expect(testGraph.leaflet.currentPopup).toBe(mockPopup);
@@ -873,6 +875,7 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
     testGraph.utils.setTooltipVisibility = jest.fn();
     // Outside the view
     const node = {id: "node-1", location: {lat: 0, lng: 60}};
+    testGraph.data = {nodes: [node], links: []};
     testGraph.clusters = [{cluster: true, childNodes: [node]}];
     await testGraph.gui.loadNodePopup(node);
     expect(map.currentPopup.getElement().style.display).toBe("none");

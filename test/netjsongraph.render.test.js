@@ -1489,6 +1489,7 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
         getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
         clearHighlight: jest.fn(),
         updateClusteredPopup: jest.fn(),
+        keepRestoredNodeUnclustered: jest.fn(),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({
           nodes: [
@@ -2486,6 +2487,7 @@ describe("mapRender hides clustered polygons", () => {
       utils: {
         makeCluster,
         updateClusteredPopup,
+        keepRestoredNodeUnclustered: jest.fn(),
         getBBoxData: jest.fn(() => Promise.resolve({nodes: [fetched], links: []})),
       },
       leaflet: {getBounds: jest.fn(() => ({}))},
