@@ -380,7 +380,12 @@ class NetJSONGraphRender {
     self.polygonDataIndices = new Map();
 
     nodes.forEach((node) => {
-      if (node.properties) {
+      if (
+        node.properties &&
+        node.properties.location &&
+        node.properties.location.lat != null &&
+        node.properties.location.lng != null
+      ) {
         // Maintain flatNodes lookup regardless of whether the node is rendered as a marker
         if (!JSONData.flatNodes) {
           flatNodes[node.id] = self.utils.fastDeepCopy(node);
@@ -773,6 +778,9 @@ class NetJSONGraphRender {
       const bounds = self.leaflet.getBounds();
       const removeBBoxData = () => {
         const removeNodes = new Set(self.bboxData.nodes);
+        const removeNodeIds = new Set(
+          self.bboxData.nodes.map((node) => node.id),
+        );
         const removeLinks = new Set(self.bboxData.links);
 
         JSONData = {
@@ -780,6 +788,11 @@ class NetJSONGraphRender {
           nodes: JSONData.nodes.filter((node) => !removeNodes.has(node)),
           links: JSONData.links.filter((link) => !removeLinks.has(link)),
         };
+        if (JSONData.flatNodes) {
+          removeNodeIds.forEach((nodeId) => {
+            delete JSONData.flatNodes[nodeId];
+          });
+        }
 
         self.data = JSONData;
         if (typeof self.utils.clearHighlight === "function") {
@@ -818,6 +831,20 @@ class NetJSONGraphRender {
           nodes: JSONData.nodes.concat(nodes),
           links: JSONData.links.concat(links),
         };
+
+        // Rebuild flatNodes after bounding-box loading so newly added
+        // nodes are available when resolving link endpoints.
+        JSONData.flatNodes = {};
+        JSONData.nodes.forEach((node) => {
+          if (
+            node.properties &&
+            node.properties.location &&
+            node.properties.location.lat != null &&
+            node.properties.location.lng != null
+          ) {
+            JSONData.flatNodes[node.id] = self.utils.fastDeepCopy(node);
+          }
+        });
         if (typeof self.utils.clearHighlight === "function") {
           self.utils.clearHighlight.call(self);
         }
@@ -833,6 +860,13 @@ class NetJSONGraphRender {
       self.config.clusteringThreshold < JSONData.nodes.length
     ) {
       let {clusters, nonClusterNodes, nonClusterLinks} = self.utils.makeCluster(self);
+      if (JSONData.flatNodes) {
+        JSONData.nodes.forEach((node) => {
+          if (node.properties && JSONData.flatNodes[node.id]) {
+            JSONData.flatNodes[node.id] = self.utils.fastDeepCopy(node);
+          }
+        });
+      }
 
       // Only show clusters if we're below the disableClusteringAtLevel
       if (self.leaflet.getZoom() >= self.config.disableClusteringAtLevel) {
@@ -875,6 +909,13 @@ class NetJSONGraphRender {
       self.leaflet.on("zoomend", () => {
         if (self.leaflet.getZoom() < self.config.disableClusteringAtLevel) {
           const nodeData = self.utils.makeCluster(self);
+          if (JSONData.flatNodes) {
+            JSONData.nodes.forEach((node) => {
+              if (node.properties && JSONData.flatNodes[node.id]) {
+                JSONData.flatNodes[node.id] = self.utils.fastDeepCopy(node);
+              }
+            });
+          }
           clusters = nodeData.clusters;
           nonClusterNodes = nodeData.nonClusterNodes;
           nonClusterLinks = nodeData.nonClusterLinks;
@@ -929,7 +970,48 @@ class NetJSONGraphRender {
     if (self.config.render === self.utils.mapRender) {
       self.utils.clearHighlight.call(self);
       const polygonIndices = self.polygonDataIndices;
-      const opts = self.utils.generateMapOption(JSONData, self);
+      // Include incoming and previously loaded nodes when resolving appended links.
+      const renderFlatNodes = {...(JSONData.flatNodes || {})};
+      (JSONData.nodes || []).forEach((node) => {
+        if (
+          node.properties &&
+          node.properties.location &&
+          node.properties.location.lat != null &&
+          node.properties.location.lng != null &&
+          node.id != null &&
+          !Object.prototype.hasOwnProperty.call(renderFlatNodes, node.id)
+        ) {
+          renderFlatNodes[node.id] = node;
+        }
+      });
+      (self.data && self.data.nodes ? self.data.nodes : []).forEach((node) => {
+        if (
+          node &&
+          node.id != null &&
+          node.properties &&
+          node.properties.location &&
+          node.properties.location.lat != null &&
+          node.properties.location.lng != null &&
+          !Object.prototype.hasOwnProperty.call(renderFlatNodes, node.id)
+        ) {
+          renderFlatNodes[node.id] = node;
+        }
+      });
+      Object.assign(renderFlatNodes, (self.data && self.data.flatNodes) || {});
+      Object.keys(renderFlatNodes).forEach((nodeId) => {
+        const node = renderFlatNodes[nodeId];
+        if (
+          !node ||
+          !node.properties ||
+          !node.properties.location ||
+          node.properties.location.lat == null ||
+          node.properties.location.lng == null
+        ) {
+          delete renderFlatNodes[nodeId];
+        }
+      });
+      const renderData = {...JSONData, flatNodes: renderFlatNodes};
+      const opts = self.utils.generateMapOption(renderData, self);
       if (polygonIndices && (polygonIndices.size || self.polygonDataIndices.size)) {
         const offset = self.echarts.getModel().getSeriesByIndex(0).getData().count();
         self.polygonDataIndices.forEach((index, id) => {
@@ -942,6 +1024,54 @@ class NetJSONGraphRender {
       });
       // modify this.data
       self.utils.mergeData(JSONData, self);
+
+      // Rebuild flatNodes cache from the complete merged nodes to avoid stale
+      // Worker chunk-only cache (which contains only appended nodes with properties).
+      // This ensures link endpoint resolution works for both old and new nodes.
+      if (self.data) {
+        // Recalculate link counts from the complete merged graph.
+        const locatedNodes = new Map(
+          self.data.nodes
+            .filter(
+              (node) =>
+                node.properties &&
+                node.properties.location &&
+                node.properties.location.lat != null &&
+                node.properties.location.lng != null,
+            )
+            .map((node) => [node.id, node]),
+        );
+        const linkCounts = new Map();
+        self.data.links.forEach((link) => {
+          const sourceNode = locatedNodes.get(link.source);
+          const targetNode = locatedNodes.get(link.target);
+          if (!sourceNode || !targetNode || sourceNode.id === targetNode.id) {
+            return;
+          }
+          linkCounts.set(sourceNode.id, (linkCounts.get(sourceNode.id) || 0) + 1);
+          linkCounts.set(targetNode.id, (linkCounts.get(targetNode.id) || 0) + 1);
+        });
+        locatedNodes.forEach((node) => {
+          node.linkCount = linkCounts.get(node.id) || 0;
+        });
+
+        self.data.flatNodes = {};
+        if (self.data.nodes) {
+          self.data.nodes.forEach((node) => {
+            if (
+              node.properties &&
+              node.properties.location &&
+              node.properties.location.lat != null &&
+              node.properties.location.lng != null
+            ) {
+              self.data.flatNodes[node.id] = self.utils.fastDeepCopy(node);
+            }
+          });
+        }
+      }
+
+      // Synchronize nodeLinkIndex with actual graph objects after mergeData
+      self.utils.synchronizeNodeLinkIndex(self);
     }
 
     self.config.afterUpdate.call(self);
@@ -958,11 +1088,6 @@ class NetJSONGraphRender {
   addData(JSONData, self) {
     // modify this.data
     self.utils.mergeData(JSONData, self);
-
-    // Ensure nodes are unique by ID using the utility function
-    if (self.data.nodes && self.data.nodes.length > 0) {
-      self.data.nodes = self.utils.deduplicateNodesById(self.data.nodes);
-    }
 
     // `graph` render can't append data. So we have to merge the data and re-render.
     self.utils.render();
@@ -987,20 +1112,21 @@ class NetJSONGraphRender {
     // Create a set of existing node IDs for efficient lookup
     const existingNodeIds = new Set();
     self.data.nodes.forEach((node) => {
-      if (node.id) {
+      if (node.id !== undefined && node.id !== null) {
         existingNodeIds.add(node.id);
       }
     });
 
     // Filter incoming nodes: keep nodes without IDs or with new IDs
     const newNodes = JSONData.nodes.filter((node) => {
-      if (!node.id) {
+      if (node.id === undefined || node.id === null) {
         return true;
       }
       if (existingNodeIds.has(node.id)) {
         console.warn(`Duplicate node ID ${node.id} detected during merge and skipped.`);
         return false;
       }
+      existingNodeIds.add(node.id);
       return true;
     });
 
@@ -1008,11 +1134,36 @@ class NetJSONGraphRender {
     // Ensure incoming links array exists
     const incomingLinks = JSONData.links || [];
     const links = self.data.links.concat(incomingLinks);
+    const mergedFlatNodes =
+      self.data.flatNodes || JSONData.flatNodes
+        ? {...(JSONData.flatNodes || {}), ...(self.data.flatNodes || {})}
+        : undefined;
 
-    Object.assign(self.data, JSONData, {
-      nodes,
-      links,
-    });
+    if (mergedFlatNodes) {
+      newNodes.forEach((node) => {
+        if (
+          node.properties &&
+          node.properties.location &&
+          node.properties.location.lat != null &&
+          node.properties.location.lng != null &&
+          node.id !== undefined &&
+          node.id !== null &&
+          !Object.prototype.hasOwnProperty.call(mergedFlatNodes, node.id)
+        ) {
+          mergedFlatNodes[node.id] = self.utils.fastDeepCopy(node);
+        }
+      });
+    }
+
+    Object.assign(
+      self.data,
+      JSONData,
+      {
+        nodes,
+        links,
+      },
+      mergedFlatNodes ? {flatNodes: mergedFlatNodes} : {},
+    );
   }
 }
 

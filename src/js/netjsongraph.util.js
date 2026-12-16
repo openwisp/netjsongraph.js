@@ -1587,7 +1587,9 @@ class NetJSONGraphUtil {
       // The node may be left from data that has been replaced since, its index
       // then points to another feature
       if (feature && self.polygonNodes?.get(feature)?.id === node.id) {
-        self.config.onClickElement.call(self, "Feature", {...feature.properties});
+        self.config.onClickElement.call(self, "Feature", {
+          ...feature.properties,
+        });
       } else {
         self.config.onClickElement.call(self, source && target ? "link" : "node", node);
       }
@@ -1660,6 +1662,16 @@ class NetJSONGraphUtil {
       return;
     }
     this.nodeLinkIndex[id].properties.location = location;
+
+    // Keep the cached node used for link coordinates in sync.
+    const flatNode = this.data?.flatNodes?.[id];
+    if (flatNode) {
+      flatNode.location = location;
+      if (flatNode.properties) {
+        flatNode.properties.location = location;
+      }
+    }
+
     this.echarts.setOption({
       series: options.series,
     });
@@ -1710,6 +1722,38 @@ class NetJSONGraphUtil {
       return;
     }
     self.el.classList.toggle("njg-hide-tooltip", !visible);
+  }
+
+  /**
+   * @function
+   * @name synchronizeNodeLinkIndex
+   * Rebuild nodeLinkIndex to match actual graph objects.
+   * This ensures the index is consistent after mergeData operations.
+   *
+   * @param  {object}  self   NetJSONGraph object
+   *
+   */
+  synchronizeNodeLinkIndex(self) {
+    // Initialize or clear the index
+    self.nodeLinkIndex = {};
+
+    // Index all nodes by ID
+    if (self.data && Array.isArray(self.data.nodes)) {
+      self.data.nodes.forEach((node) => {
+        // Include nodes with defined IDs (including numeric 0), but exclude undefined/null
+        if (node.id !== undefined && node.id !== null) {
+          self.nodeLinkIndex[node.id] = node;
+        }
+      });
+    }
+
+    // Index all links by canonical key (source~target)
+    if (self.data && Array.isArray(self.data.links)) {
+      self.data.links.forEach((link) => {
+        const key = `${link.source}~${link.target}`;
+        self.nodeLinkIndex[key] = link;
+      });
+    }
   }
 }
 
