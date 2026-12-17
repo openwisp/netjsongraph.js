@@ -1,3 +1,4 @@
+const {default: NetJSONGraphUpdate} = require("../src/js/netjsongraph.update");
 const {dealJSONData, operations} = require("../src/js/netjsonWorker");
 const NetJSONGraphRender = require("../src/js/netjsongraph.render").default;
 
@@ -175,6 +176,7 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
     // Mock self object with initial data
     const self = {
       data: JSON.parse(JSON.stringify(initialData)),
+      utils: new NetJSONGraphUpdate(),
     };
 
     // Call the mergeData function with our mock self and new data
@@ -207,15 +209,16 @@ describe("NetJSONGraph Duplicate Node ID Handling", () => {
 
     // Mock the render function
     netJSONGraphRender.render = jest.fn();
+    const utils = new NetJSONGraphUpdate();
+
+    utils.mergeData = netJSONGraphRender.mergeData;
+    utils.render = jest.fn();
+    utils.deduplicateNodesById = operations.deduplicateNodesById;
 
     // Mock self object with corrupt initial data
     const self = {
       data: JSON.parse(JSON.stringify(corruptData)),
-      utils: {
-        mergeData: netJSONGraphRender.mergeData,
-        render: jest.fn(),
-        deduplicateNodesById: operations.deduplicateNodesById,
-      },
+      utils,
       config: {
         afterUpdate: jest.fn(),
       },

@@ -1,6 +1,10 @@
 /* eslint-disable no-underscore-dangle */
 import KDBush from "kdbush";
-import {geojsonToNetjson as convertGeojson, isPolygon} from "./netjsongraph.geojson";
+import {
+  geojsonToNetjson as convertGeojson,
+  isPolygon,
+  updatePolygonOverlays,
+} from "./netjsongraph.geojson";
 
 /**
  * @class
@@ -1625,44 +1629,97 @@ class NetJSONGraphUtil {
   }
 
   moveNodeInRealTime(id, location) {
-    if (!this.echarts || typeof this.echarts.getOption !== "function") {
-      console.warn("moveNodeInRealTime: ECharts instance not ready");
+    return this.utils.updateNodeInRealTime(id, {location});
+  }
+
+  updateNodeInRealTime(id, updates) {
+    const node = this.nodeLinkIndex[String(id)];
+
+    if (!node) {
+      console.warn(`Node with id "${id}" not found`);
       return;
     }
-    const options = this.echarts.getOption();
-    if (!options || !Array.isArray(options.series)) {
-      console.warn("moveNodeInRealTime: No series data available");
+
+    if (!updates || updates.location === undefined) {
+      console.warn("No location provided");
       return;
     }
-    const series = options.series.find(
-      (s) => s.type === "scatter" || s.type === "effectScatter",
-    );
-    if (!series) {
-      console.warn(`moveNodeInRealTime: No scatter series found`);
+
+    const {location} = updates;
+    const oldLocation = (node.properties && node.properties.location) || node.location;
+
+    const moved =
+      location.lat !== (oldLocation && oldLocation.lat) ||
+      location.lng !== (oldLocation && oldLocation.lng);
+    if (!moved) {
       return;
     }
-    const dataIndex = series.data.findIndex((d) => d.node.id === id);
-    if (dataIndex === -1) {
-      console.warn(`moveNodeInRealTime: Node with id "${id}" not found`);
-      return;
-    }
-    const entry = series.data[dataIndex];
-    const {node} = entry;
+
     node.location = location;
     if (!node.properties) {
-      console.warn(`moveNodeInRealTime: Node properties not found`);
-      return;
+      node.properties = {};
     }
+
     node.properties.location = location;
-    entry.value = [location.lng, location.lat];
-    this.nodeLinkIndex[id].location = location;
-    if (!this.nodeLinkIndex[id].properties) {
+    node._origLocation = {...location};
+    this.utils.scheduleNodeUpdate.call(this);
+  }
+
+  scheduleNodeUpdate() {
+    if (this._nodeUpdateFrame != null) {
       return;
     }
-    this.nodeLinkIndex[id].properties.location = location;
-    this.echarts.setOption({
-      series: options.series,
-    });
+
+    const flush = () => {
+      this._nodeUpdateFrame = null;
+      this.utils.flushNodeUpdates.call(this);
+    };
+
+    if (typeof requestAnimationFrame === "function") {
+      this._nodeUpdateFrame = requestAnimationFrame(flush);
+    } else {
+      this._nodeUpdateFrame = setTimeout(flush, 0);
+    }
+  }
+
+  flushNodeUpdates() {
+    if (!this.echarts || typeof this.echarts.setOption !== "function") {
+      console.warn("updateNodeInRealTime: ECharts instance not ready");
+      return;
+    }
+
+    let clusters = [];
+    let nonClusterNodes = this.data.nodes;
+    let nonClusterLinks = this.data.links;
+
+    const clusteringEnabled =
+      this.config.clustering &&
+      this.config.clusteringThreshold < this.data.nodes.length &&
+      this.leaflet.getZoom() < this.config.disableClusteringAtLevel;
+
+    if (clusteringEnabled) {
+      ({clusters, nonClusterNodes, nonClusterLinks} = this.utils.makeCluster(this));
+    }
+
+    if (typeof this.utils.clearHighlight === "function") {
+      this.utils.clearHighlight();
+    }
+
+    const mapOption = this.utils.generateMapOption(
+      {
+        ...this.data,
+        nodes: nonClusterNodes,
+        links: nonClusterLinks,
+        flatNodes: undefined,
+      },
+      this,
+      clusters,
+    );
+
+    this.echarts.setOption(mapOption);
+
+    updatePolygonOverlays(this, clusters);
+    this.utils.updateLabelVisibility(this, true);
   }
 
   updateLabelVisibility(self, show) {

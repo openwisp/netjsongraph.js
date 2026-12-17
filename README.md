@@ -1064,19 +1064,25 @@ yarn start
 
 ### Geographic map nodes moving in realtime
 
-You can move a node programmatically on the map at runtime using the `moveNodeInRealTime` helper in utils.
+You can update a node's geographic location programmatically at runtime
+using `updateNodeInRealTime`.
 
 This is useful to animate devices, show mobile nodes, or reflect position updates coming from a realtime source (sockets, polling, etc.).
 
 You can see this feature in action in the following example: [Geographic map nodes moving in realtime](https://openwisp.github.io/netjsongraph.js/examples/netjsonmap-moving-node.html).
 
-```JS
-// .util.moveNodeInRealTime(nodeId, location)
-moveNodeInRealTime(id, location)
+```js
+map.utils.updateNodeInRealTime("node-1", {
+  location: {
+    lat: 55.66,
+    lng: 12.52,
+  },
+});
 ```
 
-- `id` - the node id (string) to move.
-- `location` - `{lat: number, lng: number}`
+- `id` - the node id to update.
+- `updates` - an object that may contain `label`, `properties`, and `location`.
+- `location` - `{lat: number, lng: number}`;
 
 ### Contributing
 
