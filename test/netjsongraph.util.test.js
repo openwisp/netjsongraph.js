@@ -532,6 +532,13 @@ describe("Test URL fragment utilities", () => {
     remove();
   });
 
+  test("getUnclusteredZoom returns the cutoff with a custom makeCluster", () => {
+    const {nodes, self, remove} = realMapWithTwoNodes({distance: 81, atZoom: 3});
+    self.utils = {makeCluster: jest.fn()};
+    expect(utils.getUnclusteredZoom(self, nodes[0], 3)).toBe(8);
+    remove();
+  });
+
   test("getUnclusteredZoom predicts clusters at whole zoom levels in browsers without 3D support", () => {
     // Leaflet then rounds to whole levels whatever zoomSnap is, like in jsdom
     getLeaflet.mockReturnValue({Browser: {any3d: false}});
@@ -1703,6 +1710,24 @@ describe("updateClusteredPopup", () => {
     expect(self.utils.setTooltipVisibility).not.toHaveBeenCalled();
   });
 
+  test("closes the popup of a node removed from the data", () => {
+    const {util, popup, self} = setUp();
+    self.data.nodes = [];
+    util.updateClusteredPopup(self, []);
+    expect(popup.remove).toHaveBeenCalled();
+  });
+
+  test("lays out a hidden popup again when it is shown, without panning", () => {
+    const {util, popup, self} = setUp();
+    popup.update.mockImplementation(() => {
+      expect(popup.options.autoPan).toBe(false);
+    });
+    util.updateClusteredPopup(self, clusters);
+    expect(popup.update).not.toHaveBeenCalled();
+    util.updateClusteredPopup(self, []);
+    expect(popup.update).toHaveBeenCalledTimes(1);
+  });
+
   test("moves the popup to its point when makeCluster has moved the point", () => {
     const util = new NetJSONGraphUtil();
     const el = document.createElement("div");
@@ -1740,5 +1765,101 @@ describe("updateClusteredPopup", () => {
     expect(popup.getLatLng().lng).toBeCloseTo(nodes[0].location.lng, 8);
     map.remove();
     el.remove();
+  });
+});
+
+describe("makeCluster with nodes without properties", () => {
+  test("clusters a node which has a location but no properties", () => {
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const map = L.map(el, {minZoom: 0, maxZoom: 18}).setView([0, 0], 5);
+    const util = new NetJSONGraphUtil();
+    const self = {
+      leaflet: map,
+      utils: util,
+      data: {
+        nodes: [
+          {id: "a", location: {lat: 0, lng: 0}, properties: {status: "ok"}},
+          {id: "b", location: {lat: 0, lng: 0}},
+          {id: "c", location: {lat: 0, lng: 0}},
+        ],
+        links: [],
+      },
+      config: {
+        clusterRadius: 80,
+        clusteringAttribute: "status",
+        mapOptions: {clusterConfig: {}},
+        nodeCategories: [{name: "ok", nodeStyle: {color: "green"}}],
+      },
+    };
+    const {clusters} = util.makeCluster(self);
+    // Grouped by status: "ok" alone, the two without a status together
+    expect(clusters.map((c) => c.childNodes.map((n) => n.id))).toEqual([["b", "c"]]);
+    map.remove();
+    el.remove();
+  });
+});
+
+describe("keepRestoredNodeUnclustered", () => {
+  const setUp = (clustered) => {
+    const util = new NetJSONGraphUtil();
+    const node = {id: "a", location: {lat: 1, lng: 2}};
+    const self = {
+      restoredView: {nodeId: "a"},
+      clusters: clustered ? [{childNodes: [node]}] : [],
+      data: {nodes: [node]},
+      leaflet: {
+        getZoom: () => 10,
+        options: {zoomSnap: 1},
+        setView: jest.fn(() => {
+          // The movestart handler of mapRender keeps the view for this move
+          expect(self.movingForRestoredNode).toBe(true);
+        }),
+      },
+    };
+    jest.spyOn(util, "getUnclusteredZoom").mockReturnValue(14);
+    return {util, self};
+  };
+
+  test("zooms in again when viewport nodes cluster the restored node", () => {
+    const {util, self} = setUp(true);
+    util.keepRestoredNodeUnclustered(self);
+    expect(util.getUnclusteredZoom).toHaveBeenCalledWith(self, self.data.nodes[0], 11);
+    expect(self.leaflet.setView).toHaveBeenCalledWith([1, 2], 14);
+    expect(self.movingForRestoredNode).toBe(false);
+  });
+
+  test("does nothing when the node is not clustered or no node was restored", () => {
+    const {util, self} = setUp(false);
+    util.keepRestoredNodeUnclustered(self);
+    self.restoredView = null;
+    self.clusters = [{childNodes: [self.data.nodes[0]]}];
+    util.keepRestoredNodeUnclustered(self);
+    expect(self.leaflet.setView).not.toHaveBeenCalled();
+  });
+});
+
+describe("moveNodeInRealTime", () => {
+  test("does not keep the location object of the caller", () => {
+    const util = new NetJSONGraphUtil();
+    const graph = {
+      echarts: {
+        getOption: () => ({
+          series: [
+            {type: "scatter", data: [{node: {id: "a", properties: {}}, value: [0, 0]}]},
+          ],
+        }),
+        setOption: jest.fn(),
+      },
+      data: {nodes: [{id: "a", properties: {}}]},
+      nodeLinkIndex: {a: {id: "a", properties: {}}},
+    };
+    const location = {lat: 1, lng: 2};
+    util.moveNodeInRealTime.call(graph, "a", location);
+    const [node] = graph.data.nodes;
+    expect(node.properties.location).toEqual({lat: 1, lng: 2});
+    // Clustering moves the markers apart by changing their location
+    node.properties.location.lat = 5;
+    expect(location).toEqual({lat: 1, lng: 2});
   });
 });

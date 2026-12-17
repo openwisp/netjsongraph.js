@@ -331,6 +331,23 @@ class NetJSONGraphGUI {
       self.leaflet.currentPopup = null;
       previousPopup.remove();
     }
+    // Gives up this request without opening a popup
+    const cancel = () => {
+      const fragments = self.utils.parseUrlFragments();
+      const fragment = fragments[bookmarkableActionId];
+      const selectedId = fragment && fragment.get("nodeId");
+      if (!selectedId || selectedId === String(node.id)) {
+        self.utils.removeUrlFragment(bookmarkableActionId, "nodeId", preserveFragment);
+      }
+      self.leaflet.currentPopupRequest = null;
+      // If we tore down a previous popup before content generation failed,
+      // its remove handler was bypassed — restore tooltip/labels manually so
+      // the map doesn't stay in popup-open visual state with no popup.
+      if (hadOpenPopup) {
+        self.utils.setTooltipVisibility(self, true);
+        self.utils.updateLabelVisibility(self, true);
+      }
+    };
     let popupContent = self.config.mapOptions.nodePopup.content;
     if (popupContent == null) {
       popupContent = this.createDefaultPopupContent(node);
@@ -343,29 +360,17 @@ class NetJSONGraphGUI {
         if (self.leaflet.currentPopupRequest !== popupRequest) {
           return;
         }
-        const fragments = self.utils.parseUrlFragments();
-        const fragment = fragments[bookmarkableActionId];
-        const selectedId = fragment && fragment.get("nodeId");
-        if (!selectedId || selectedId === String(node.id)) {
-          self.utils.removeUrlFragment(
-            bookmarkableActionId,
-            "nodeId",
-            preserveFragment,
-          );
-        }
-        self.leaflet.currentPopupRequest = null;
-        // If we tore down a previous popup before content generation failed,
-        // its remove handler was bypassed — restore tooltip/labels manually so
-        // the map doesn't stay in popup-open visual state with no popup.
-        if (hadOpenPopup) {
-          self.utils.setTooltipVisibility(self, true);
-          self.utils.updateLabelVisibility(self, true);
-        }
+        cancel();
         console.error("Failed to build node popup content:", error);
         return;
       }
     }
     if (self.leaflet.currentPopupRequest !== popupRequest) {
+      return;
+    }
+    // The node may have left the data while its content was loading
+    if (self.data?.nodes && !self.utils.findNode(self, node.id)) {
+      cancel();
       return;
     }
     const popupConfigInput = self.config.mapOptions.nodePopup.config || {};

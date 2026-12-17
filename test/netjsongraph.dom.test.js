@@ -1190,6 +1190,35 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
     expect(mockPopup.setContent).toHaveBeenCalledWith(customContent);
   });
 
+  test("loadNodePopup opens no popup when the node leaves the data while its content loads", async () => {
+    let resolveContent;
+    const onOpen = jest.fn();
+    testGraph.config.mapOptions.nodePopup.content = () =>
+      new Promise((resolve) => {
+        resolveContent = resolve;
+      });
+    testGraph.config.mapOptions.nodePopup.onOpen = onOpen;
+    testGraph.echarts = {setOption: jest.fn()};
+    testGraph.leaflet = {currentPopup: null, once: jest.fn(), off: jest.fn()};
+    testGraph.utils.removeUrlFragment = jest.fn();
+    window.history.replaceState(null, "", "#id=id&nodeId=node-1");
+    const loading = testGraph.gui.loadNodePopup({
+      id: "node-1",
+      location: {lat: 10, lng: 20},
+    });
+    testGraph.data = {nodes: [], links: []};
+    resolveContent("<div>Loaded</div>");
+    await loading;
+    expect(window.L.popup).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(testGraph.leaflet.currentPopupRequest).toBeNull();
+    expect(testGraph.utils.removeUrlFragment).toHaveBeenCalledWith(
+      "id",
+      "nodeId",
+      false,
+    );
+  });
+
   test("loadNodePopup calls onOpen callback if provided", async () => {
     const onOpenCallback = jest.fn();
     testGraph.setConfig({
@@ -1219,6 +1248,18 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
     // `this` (project-wide callback convention) and no positional args.
     expect(onOpenCallback).toHaveBeenCalledWith();
     expect(onOpenCallback.mock.instances[0]).toBe(testGraph);
+  });
+
+  test("loadNodePopup opens no popup for a node which is not in the data", async () => {
+    const onOpen = jest.fn();
+    testGraph.config.mapOptions.nodePopup.onOpen = onOpen;
+    testGraph.echarts = {setOption: jest.fn()};
+    testGraph.leaflet = {currentPopup: null, once: jest.fn(), off: jest.fn()};
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await testGraph.gui.loadNodePopup({id: "other", location: {lat: 10, lng: 20}});
+    expect(window.L.popup).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(testGraph.leaflet.currentPopup).toBeNull();
   });
 
   test("loadNodePopup closes the popup and clears URL when onOpen throws", async () => {

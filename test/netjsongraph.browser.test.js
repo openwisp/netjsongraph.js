@@ -1034,6 +1034,14 @@ describe("Chart Rendering Test", () => {
         driver.executeScript(
           'return document.querySelector(".leaflet-popup-content")?.textContent ?? null;',
         );
+      // A hidden popup keeps its text
+      const shownPopupText = () =>
+        driver.executeScript(
+          `const popup = document.querySelector(".leaflet-popup");
+          return popup && popup.style.display !== "none"
+            ? popup.querySelector(".leaflet-popup-content").textContent
+            : null;`,
+        );
       const getZoom = () =>
         driver.executeScript("return window.map.leaflet.getZoom();");
       const clickNode = async (id) => {
@@ -1065,7 +1073,7 @@ describe("Chart Rendering Test", () => {
       const goBackTo = async (id) => {
         await driver.navigate().back();
         await driver.wait(
-          async () => (await popupText())?.includes(id),
+          async () => (await shownPopupText())?.includes(id),
           2000,
           `Timed out waiting for the popup of ${id} after going back`,
         );
@@ -1090,7 +1098,7 @@ describe("Chart Rendering Test", () => {
       await driver.executeScript("window.map.leaflet.setZoom(3, {animate: false});");
       await driver.navigate().forward();
       await driver.wait(
-        async () => (await popupText())?.includes("gjn_polygon_0"),
+        async () => (await shownPopupText())?.includes("gjn_polygon_0"),
         2000,
         "Timed out waiting for the popup of gjn_polygon_0 after going forward",
       );

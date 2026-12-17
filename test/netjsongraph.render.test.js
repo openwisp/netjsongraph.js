@@ -1524,6 +1524,31 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
     Object.keys(capturedEvents).forEach((k) => delete capturedEvents[k]);
   });
 
+  test("moves of the map forget the restored node, except its own", () => {
+    renderInstance.mapRender(mockSelf.data, mockSelf);
+    const restore = () => {
+      mockSelf.restoredView = {nodeId: "n1"};
+    };
+    restore();
+    mockSelf.movingForRestoredNode = true;
+    capturedEvents.movestart();
+    mockSelf.movingForRestoredNode = false;
+    // The auto-pan of the popup of the restored node
+    mockLeaflet.currentPopup = {nodeId: "n1"};
+    capturedEvents.autopanstart();
+    capturedEvents.movestart();
+    expect(mockSelf.restoredView).not.toBeNull();
+    // The auto-pan of the popup of another node
+    mockLeaflet.currentPopup = {nodeId: "n2"};
+    capturedEvents.autopanstart();
+    capturedEvents.movestart();
+    expect(mockSelf.restoredView).toBeNull();
+    // A move by the user or the app
+    restore();
+    capturedEvents.movestart();
+    expect(mockSelf.restoredView).toBeNull();
+  });
+
   test("renders polygon layer from GeoJSON features", () => {
     renderInstance.mapRender(mockSelf.data, mockSelf);
 
@@ -2469,19 +2494,20 @@ describe("mapRender hides clustered polygons", () => {
   test("viewport data turns clustering on and off with the clustering threshold", async () => {
     const fetched = {id: "fetched", properties: {location: {lat: 1, lng: 1}}};
     const makeCluster = jest.fn(() => ({
-      clusters: [],
-      nonClusterNodes: [area],
+      clusters: [{cluster: true, childNodes: [area, fetched]}],
+      nonClusterNodes: [],
       nonClusterLinks: [],
     }));
     const updateClusteredPopup = jest.fn();
+    // Below the clustering cutoff of 8, where the viewport is loaded
     const {self, leaflet, layers, shown, capturedEvents} = renderPolygonMap({
-      zoom: 9,
+      zoom: 7,
       nodes: [area],
       // Only the polygon and the fetched node together exceed the threshold
       config: {
         ...clustering,
         clusteringThreshold: 1,
-        loadMoreAtZoomLevel: 9,
+        loadMoreAtZoomLevel: 6,
         prepareData: jest.fn(),
       },
       utils: {
@@ -2497,24 +2523,17 @@ describe("mapRender hides clustered polygons", () => {
         data: {nodes: [area], links: []},
       },
     });
-
-    // Zoom in: the nodes of the viewport are fetched
-    capturedEvents.zoomend();
-    await capturedEvents.moveend();
-    expect(self.bboxData.nodes).toEqual([fetched]);
+    expect(makeCluster).not.toHaveBeenCalled();
     expect(shown.has(layers[0])).toBe(true);
 
-    // Zoom out: with the fetched node, the polygon joins a cluster
-    leaflet.getZoom.mockReturnValue(7);
-    makeCluster.mockReturnValue({
-      clusters: [{cluster: true, childNodes: [area, fetched]}],
-      nonClusterNodes: [],
-      nonClusterLinks: [],
-    });
-    capturedEvents.zoomend();
-    expect(shown.has(layers[0])).toBe(false);
+    // The fetched node joins the polygon in a cluster, without a zoom
+    await capturedEvents.moveend();
+    expect(self.bboxData.nodes).toEqual([fetched]);
     expect(self.clusters[0].childNodes).toContain(area);
-    // The fetched node is removed: the threshold is no longer exceeded
+    expect(shown.has(layers[0])).toBe(false);
+
+    // Zoom out: the fetched node is removed, the threshold is no longer exceeded
+    leaflet.getZoom.mockReturnValue(5);
     await capturedEvents.moveend();
     expect(self.bboxData.nodes).toEqual([]);
     expect(shown.has(layers[0])).toBe(true);

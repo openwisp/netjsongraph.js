@@ -3,6 +3,10 @@ import KDBush from "kdbush";
 import {geojsonToNetjson as convertGeojson, isPolygon} from "./netjsongraph.geojson";
 import getLeaflet from "./leaflet-loader";
 
+// The zoom step Leaflet applies: zoomSnap, or whole levels without 3D support
+const getZoomSnap = (self) =>
+  getLeaflet(true)?.Browser?.any3d === false ? 1 : self.leaflet?.options?.zoomSnap;
+
 const isPoint = (node) =>
   !(node.properties && node.properties._featureType) ||
   node.properties._featureType === "Point";
@@ -51,7 +55,7 @@ const groupNearbyNodes = (config, nodes, points) => {
           return;
         }
         const attr = config.clusteringAttribute
-          ? n.properties[config.clusteringAttribute]
+          ? n.properties?.[config.clusteringAttribute]
           : "default";
         if (!groupByAttribute.has(attr)) {
           groupByAttribute.set(attr, []);
@@ -570,7 +574,8 @@ class NetJSONGraphUtil {
           if (self.config.clusteringAttribute) {
             const category = self.config.nodeCategories.find(
               (cat) =>
-                cat.name === groupNodes[0].properties[self.config.clusteringAttribute],
+                cat.name ===
+                groupNodes[0].properties?.[self.config.clusteringAttribute],
             );
             if (category) {
               cluster.itemStyle = {
@@ -1569,20 +1574,28 @@ class NetJSONGraphUtil {
     }
     const unclusteredZoom = this.getUnclusteredZoom(self, node, this.getNextZoom(self));
     if (unclusteredZoom > self.leaflet.getZoom()) {
+      // The node may have moved since it was restored
+      const {lat, lng} = node._origLocation || this.getNodeLocation(node);
       this.moveForRestoredNode(self, () =>
-        self.leaflet.setView(view.center, unclusteredZoom),
+        self.leaflet.setView([lat, lng], unclusteredZoom),
       );
     }
   }
 
   /**
-   * The next zoom level, by zoomSnap.
+   * The first zoom level of the grid above the current zoom.
    *
    * @param {Object} self  NetJSONGraph instance
    * @returns {number}
    */
   getNextZoom(self) {
-    return self.leaflet.getZoom() + (self.leaflet.options.zoomSnap || 1);
+    const zoom = self.leaflet.getZoom();
+    const snap = getZoomSnap(self);
+    if (!snap) {
+      return zoom + 1;
+    }
+    // Also from an off-grid zoom, e.g. a fractional minZoom
+    return (Math.floor(zoom / snap + 1e-6) + 1) * snap;
   }
 
   /**
@@ -1623,12 +1636,17 @@ class NetJSONGraphUtil {
     const nodes = allNodes.filter(isClusterable);
     // setView rounds the zoom to the zoomSnap of the map, or to whole levels
     // in browsers without 3D support
-    const zoomSnap =
-      getLeaflet(true)?.Browser?.any3d === false ? 1 : self.leaflet.options.zoomSnap;
-    const snapped = zoomSnap ? Math.round(fromZoom / zoomSnap) * zoomSnap : fromZoom;
-    const startZoom = Math.max(self.leaflet.getMinZoom(), snapped);
+    const zoomSnap = getZoomSnap(self);
+    const minZoom = self.leaflet.getMinZoom();
+    const limit = (zoom) =>
+      Math.max(minZoom, zoomSnap ? Math.round(zoom / zoomSnap) * zoomSnap : zoom);
+    // Below a fractional minZoom, Leaflet limits the zoom twice, e.g. 3 to 4
+    const startZoom = limit(limit(fromZoom));
     const step = zoomSnap || 1;
-    const snappedCutoff = zoomSnap ? Math.ceil(cutoff / zoomSnap) * zoomSnap : cutoff;
+    // The tolerance keeps a cutoff on the grid despite rounding errors
+    const snappedCutoff = zoomSnap
+      ? Math.ceil(cutoff / zoomSnap - 1e-6) * zoomSnap
+      : cutoff;
     // A custom makeCluster may group differently, nothing is clustered at the cutoff
     if (
       self.utils?.makeCluster &&
@@ -1741,7 +1759,7 @@ class NetJSONGraphUtil {
         if (fromHistory && !self.utils.isClustered(self.clusters || [], node.id)) {
           // The element is drawn at the current zoom, show it without zooming
           // Remembered even without a move, its popup may auto-pan
-          self.restoredView = {nodeId: node.id, center};
+          self.restoredView = {nodeId: node.id};
           if (!self.leaflet.getBounds().contains(center)) {
             // Not animated, the popup would stop the pan
             self.utils.moveForRestoredNode(self, () =>
@@ -1754,7 +1772,7 @@ class NetJSONGraphUtil {
             ? self.utils.getNextZoom(self)
             : (self.config.bookmarkableActions.zoomLevel ??
               self.config.showMapLabelsAtZoom);
-          self.restoredView = {nodeId: node.id, center};
+          self.restoredView = {nodeId: node.id};
           self.utils.moveForRestoredNode(self, () =>
             self.leaflet.setView(
               center,
@@ -1868,8 +1886,7 @@ class NetJSONGraphUtil {
    * @returns {number}
    */
   getClusteringCutoff(self) {
-    const snap =
-      getLeaflet(true)?.Browser?.any3d === false ? 1 : self.leaflet?.options?.zoomSnap;
+    const snap = getZoomSnap(self);
     const steps = snap ? self.config.disableClusteringAtLevel / snap : NaN;
     const disableAt =
       Math.abs(steps - Math.round(steps)) < 1e-9
