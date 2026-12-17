@@ -333,6 +333,9 @@ class NetJSONGraphGUI {
     }
     // Gives up this request without opening a popup
     const cancel = () => {
+      if (String(self.restoredView?.nodeId) === String(node.id)) {
+        self.restoredView = null;
+      }
       const fragments = self.utils.parseUrlFragments();
       const fragment = fragments[bookmarkableActionId];
       const selectedId = fragment && fragment.get("nodeId");

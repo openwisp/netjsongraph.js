@@ -1644,9 +1644,13 @@ class NetJSONGraphUtil {
     const startZoom = limit(limit(fromZoom));
     const step = zoomSnap || 1;
     // The tolerance keeps a cutoff on the grid despite rounding errors
-    const snappedCutoff = zoomSnap
+    let snappedCutoff = zoomSnap
       ? Math.ceil(cutoff / zoomSnap - 1e-6) * zoomSnap
       : cutoff;
+    // A cutoff just above a level of the grid is not rounded down to it
+    if (snappedCutoff < cutoff - 1e-9) {
+      snappedCutoff += zoomSnap;
+    }
     // A custom makeCluster may group differently, nothing is clustered at the cutoff
     if (
       self.utils?.makeCluster &&
