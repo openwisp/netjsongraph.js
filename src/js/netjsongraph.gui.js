@@ -276,20 +276,6 @@ class NetJSONGraphGUI {
   }
 
   /**
-   * Canonical lookup order for a node's location. `prepareData` normalizes a
-   * node by setting `properties.location = node.location`, so the
-   * post-pipeline value lives on `properties.location`; we read it first
-   * and fall back to the top-level NetJSON field for nodes that bypass
-   * `prepareData`.
-   *
-   * @param {Object} node
-   * @returns {{lat: number, lng: number}|undefined}
-   */
-  getNodeLocation(node) {
-    return node?.properties?.location || node?.location;
-  }
-
-  /**
    * Load and display a Leaflet popup for a node on the map.
    *
    * Resolves `mapOptions.nodePopup.content`:
@@ -324,6 +310,10 @@ class NetJSONGraphGUI {
       console.error("Node location not available. Cannot load popup.");
       return;
     }
+    if (self.data?.nodes && !self.utils.findNode(self, node?.id)) {
+      console.error("Node not in the map data. Cannot load popup.");
+      return;
+    }
     const {bookmarkableActions: {id: bookmarkableActionId, preserveFragment} = {}} =
       self.config;
     const popupRequest = {};
@@ -341,6 +331,26 @@ class NetJSONGraphGUI {
       self.leaflet.currentPopup = null;
       previousPopup.remove();
     }
+    // Gives up this request without opening a popup
+    const cancel = () => {
+      if (String(self.restoredView?.nodeId) === String(node.id)) {
+        self.restoredView = null;
+      }
+      const fragments = self.utils.parseUrlFragments();
+      const fragment = fragments[bookmarkableActionId];
+      const selectedId = fragment && fragment.get("nodeId");
+      if (!selectedId || selectedId === String(node.id)) {
+        self.utils.removeUrlFragment(bookmarkableActionId, "nodeId", preserveFragment);
+      }
+      self.leaflet.currentPopupRequest = null;
+      // If we tore down a previous popup before content generation failed,
+      // its remove handler was bypassed — restore tooltip/labels manually so
+      // the map doesn't stay in popup-open visual state with no popup.
+      if (hadOpenPopup) {
+        self.utils.setTooltipVisibility(self, true);
+        self.utils.updateLabelVisibility(self, true);
+      }
+    };
     let popupContent = self.config.mapOptions.nodePopup.content;
     if (popupContent == null) {
       popupContent = this.createDefaultPopupContent(node);
@@ -353,29 +363,17 @@ class NetJSONGraphGUI {
         if (self.leaflet.currentPopupRequest !== popupRequest) {
           return;
         }
-        const fragments = self.utils.parseUrlFragments();
-        const fragment = fragments[bookmarkableActionId];
-        const selectedId = fragment && fragment.get("nodeId");
-        if (!selectedId || selectedId === String(node.id)) {
-          self.utils.removeUrlFragment(
-            bookmarkableActionId,
-            "nodeId",
-            preserveFragment,
-          );
-        }
-        self.leaflet.currentPopupRequest = null;
-        // If we tore down a previous popup before content generation failed,
-        // its remove handler was bypassed — restore tooltip/labels manually so
-        // the map doesn't stay in popup-open visual state with no popup.
-        if (hadOpenPopup) {
-          self.utils.setTooltipVisibility(self, true);
-          self.utils.updateLabelVisibility(self, true);
-        }
+        cancel();
         console.error("Failed to build node popup content:", error);
         return;
       }
     }
     if (self.leaflet.currentPopupRequest !== popupRequest) {
+      return;
+    }
+    // The node may have left the data while its content was loading
+    if (self.data?.nodes && !self.utils.findNode(self, node.id)) {
+      cancel();
       return;
     }
     const popupConfigInput = self.config.mapOptions.nodePopup.config || {};
@@ -417,16 +415,25 @@ class NetJSONGraphGUI {
       // marker and the popup tip so neither can intercept clicks on the node.
       popupConfig.offset = [0, -(markerSize / 2 + 10)];
     }
+    const {closeOnClick = self.leaflet.options?.closePopupOnClick ?? true} =
+      popupConfig;
+    // Leaflet would also close it on clicks on clusters, mapRender closes it
+    // on the other clicks on the map
     const popup = window.L.popup({
       ...popupConfig,
+      closeOnClick: false,
     })
       .setLatLng(nodeLocation)
       .setContent(popupContent);
+    popup.configCloseOnClick = closeOnClick;
     const popupNodeId = node && node.id != null ? String(node.id) : null;
 
     popup.on("remove", () => {
       if (self.leaflet.currentPopup !== popup) {
         return;
+      }
+      if (String(self.restoredView?.nodeId) === popupNodeId) {
+        self.restoredView = null;
       }
       // Restore the chart's own tooltip (we hid it while the popup was open).
       self.utils.setTooltipVisibility(self, true);
@@ -453,11 +460,20 @@ class NetJSONGraphGUI {
       }
     });
 
+    popup.nodeId = popupNodeId;
+    // Leaflet pans to fit the popup while opening it, which must not happen
+    // when the popup is hidden in a cluster, the autoPan of the config is kept
+    popup.configAutoPan = popup.options.autoPan;
+    popup.options.autoPan =
+      popup.configAutoPan && !self.utils.isClustered(self.clusters || [], popupNodeId);
     self.leaflet.currentPopup = popup;
     popup.openOn(self.leaflet);
     // Hide tooltip and labels while the popup is open
     self.utils.setTooltipVisibility(self, false);
     self.utils.updateLabelVisibility(self, false);
+    // The node may be in a cluster already, without a zoom which would hide
+    // the popup, e.g. when the view is not changed to restore the node
+    self.utils.updateClusteredPopup(self, self.clusters || []);
 
     const {onOpen} = self.config.mapOptions.nodePopup;
     if (typeof onOpen === "function") {
@@ -474,6 +490,16 @@ class NetJSONGraphGUI {
         console.error("Failed to run popup onOpen callback:", error);
       }
     }
+  }
+
+  /**
+   * Kept for 0.4.0 compatibility, see utils.getNodeLocation.
+   *
+   * @param {Object} node
+   * @returns {{lat: number, lng: number}|undefined}
+   */
+  getNodeLocation(node) {
+    return this.self.utils.getNodeLocation(node);
   }
 
   /**

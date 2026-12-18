@@ -418,3 +418,48 @@ describe("addPolygonOverlays on a rerender", () => {
     document.body.removeChild(container);
   });
 });
+
+describe("geojsonToNetjson repeated ids", () => {
+  const feature = (id, type, coordinates) => ({
+    type: "Feature",
+    id,
+    properties: {},
+    geometry: {type, coordinates},
+  });
+
+  test("gives each point of a feature its own id, keeping explicit ids", () => {
+    const {nodes} = geojsonToNetjson({
+      type: "FeatureCollection",
+      features: [
+        feature("area", "MultiPoint", [
+          [1, 1],
+          [2, 2],
+        ]),
+        feature("area_2", "Point", [3, 3]),
+      ],
+    });
+    expect(nodes.map((n) => [n.id, n.location.lng])).toEqual([
+      ["area", 1],
+      ["area_3", 2],
+      ["area_2", 3],
+    ]);
+  });
+
+  test("links the vertices of a LineString with an id", () => {
+    const {nodes, links} = geojsonToNetjson({
+      type: "FeatureCollection",
+      features: [
+        feature("cable", "LineString", [
+          [1, 1],
+          [2, 2],
+          [3, 3],
+        ]),
+      ],
+    });
+    expect(nodes.map((n) => n.id)).toEqual(["cable", "cable_2", "cable_3"]);
+    expect(links.map((l) => [l.source, l.target])).toEqual([
+      ["cable", "cable_2"],
+      ["cable_2", "cable_3"],
+    ]);
+  });
+});

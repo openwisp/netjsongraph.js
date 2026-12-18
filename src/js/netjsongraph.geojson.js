@@ -119,6 +119,7 @@ const interiorPoint = ({type, coordinates}) => {
  * @return {*}
  */
 const present = (value) => (value === "" ? null : value);
+const providedIdOf = (props) => present(props.id) ?? present(props.node_id) ?? null;
 
 /**
  * Whether a node stands for a polygon. The type is set by the conversion,
@@ -148,6 +149,15 @@ export function geojsonToNetjson(geojson) {
 
   // Coordinate string → node id (deduplication across features)
   const coordMap = new Map();
+  const pointIds = new Set();
+  const nextSuffix = new Map();
+  // Suffixes for repeated ids skip the explicit ids of other features
+  const explicitIds = new Set(
+    geojson.features
+      .map((f) => providedIdOf({...f.properties, ...(f.id != null ? {id: f.id} : {})}))
+      .filter((id) => id !== null)
+      .map(String),
+  );
   // Polygons have their own sequence of generated ids, hence they do not
   // shift the generated ids of the other nodes, which may be bookmarked.
   let polygonCount = 0;
@@ -155,7 +165,7 @@ export function geojsonToNetjson(geojson) {
   const addNode = (coord, baseProps, idPrefix, generatedId) => {
     // If the data source specifies an identifier (or label) keep it public,
     // otherwise generate an internal id and flag it so UI layers can hide it.
-    const providedId = present(baseProps.id) ?? present(baseProps.node_id) ?? null;
+    const providedId = providedIdOf(baseProps);
     const hasId = providedId !== null;
     const displayLabel =
       baseProps.label || baseProps.name || (hasId ? String(providedId) : null);
@@ -178,7 +188,18 @@ export function geojsonToNetjson(geojson) {
     if (coordMap.has(key)) {
       return coordMap.get(key); // reuse existing node id
     }
-    const id = addNode(coord, baseProps, "", `gjn_${nodes.length - polygonCount}`);
+    let id = addNode(coord, baseProps, "", `gjn_${nodes.length - polygonCount}`);
+    // Points of a feature share its id
+    if (pointIds.has(id)) {
+      let n = nextSuffix.get(id) ?? 2;
+      while (pointIds.has(`${id}_${n}`) || explicitIds.has(`${id}_${n}`)) {
+        n += 1;
+      }
+      nextSuffix.set(id, n + 1);
+      id = `${id}_${n}`;
+      nodes[nodes.length - 1].id = id;
+    }
+    pointIds.add(id);
     coordMap.set(key, id);
     return id;
   };
@@ -421,6 +442,12 @@ export function addPolygonOverlays(self, nodes = self.data?.nodes || []) {
             active ? {type: "showTip", ...target} : {type: "hideTip"},
           );
         };
+        // Keep the open popup when the polygon's popup replaces it
+        layer.on("preclick", (event) => {
+          if (self.config.mapOptions?.nodePopup?.show) {
+            self.polygonClickEvent = event.originalEvent;
+          }
+        });
         layer.on("click", (event) => clickPolygonNode(self, feature, event));
         layer.on("mouseover", () => hover(true));
         layer.on("mouseout", () => hover(false));

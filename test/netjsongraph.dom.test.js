@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom";
+import L from "leaflet";
 import NetJSONGraphCore from "../src/js/netjsongraph.core";
 import NetJSONGraphGUI from "../src/js/netjsongraph.gui";
 import {geojsonToNetjson} from "../src/js/netjsongraph.geojson";
@@ -751,6 +752,7 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
 
   const mockLeafletPopup = (popupElement) => {
     mockPopup = {
+      options: {},
       getElement: jest.fn(() => popupElement),
       setLatLng: jest.fn(() => mockPopup),
       setContent: jest.fn(() => mockPopup),
@@ -775,6 +777,7 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
     originalLeaflet = window.L;
     mockLeafletPopup({
       querySelector: jest.fn(),
+      style: {},
     });
     container = document.createElement("div");
     container.setAttribute("id", "test-popup-map");
@@ -800,6 +803,7 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
       },
     });
     testGraph.setUtils();
+    testGraph.data = {nodes: [{id: "node-1", location: {lat: 10, lng: 20}}], links: []};
   });
 
   afterEach(() => {
@@ -831,6 +835,52 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
       testGraph,
       false,
     );
+  });
+
+  test("loadNodePopup hides the popup of a node which is already clustered", async () => {
+    const popupElement = {querySelector: jest.fn(), style: {}};
+    mockLeafletPopup(popupElement);
+    testGraph.echarts = {setOption: jest.fn()};
+    testGraph.leaflet = {
+      getSize: jest.fn(() => ({x: 800})),
+      currentPopup: null,
+      once: jest.fn(),
+      off: jest.fn(),
+    };
+    testGraph.utils.updateLabelVisibility = jest.fn();
+    testGraph.utils.setTooltipVisibility = jest.fn();
+    const node = {id: "node-1", location: {lat: 10, lng: 20}};
+    testGraph.data = {nodes: [node], links: []};
+    testGraph.clusters = [{cluster: true, childNodes: [node]}];
+    await testGraph.gui.loadNodePopup(node);
+    expect(testGraph.leaflet.currentPopup).toBe(mockPopup);
+    expect(popupElement.style.display).toBe("none");
+    // The tooltip of the map is not hidden by a hidden popup
+    expect(testGraph.utils.setTooltipVisibility).toHaveBeenLastCalledWith(
+      testGraph,
+      true,
+    );
+  });
+
+  test("loadNodePopup should not pan the map to the popup of a node which is already clustered", async () => {
+    window.L = L;
+    global.L = L;
+    const map = L.map(container, {center: [0, 0], zoom: 5});
+    // jsdom has no layout, the map gets the size of a screen
+    map.getSize = () => L.point(800, 600);
+    const panBy = jest.spyOn(map, "panBy");
+    testGraph.echarts = {setOption: jest.fn()};
+    testGraph.leaflet = map;
+    testGraph.utils.updateLabelVisibility = jest.fn();
+    testGraph.utils.setTooltipVisibility = jest.fn();
+    // Outside the view
+    const node = {id: "node-1", location: {lat: 0, lng: 60}};
+    testGraph.data = {nodes: [node], links: []};
+    testGraph.clusters = [{cluster: true, childNodes: [node]}];
+    await testGraph.gui.loadNodePopup(node);
+    expect(map.currentPopup.getElement().style.display).toBe("none");
+    expect(panBy).not.toHaveBeenCalled();
+    map.remove();
   });
 
   test("loadNodePopup handles async content error and cleans up URL fragment", async () => {
@@ -1140,6 +1190,35 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
     expect(mockPopup.setContent).toHaveBeenCalledWith(customContent);
   });
 
+  test("loadNodePopup opens no popup when the node leaves the data while its content loads", async () => {
+    let resolveContent;
+    const onOpen = jest.fn();
+    testGraph.config.mapOptions.nodePopup.content = () =>
+      new Promise((resolve) => {
+        resolveContent = resolve;
+      });
+    testGraph.config.mapOptions.nodePopup.onOpen = onOpen;
+    testGraph.echarts = {setOption: jest.fn()};
+    testGraph.leaflet = {currentPopup: null, once: jest.fn(), off: jest.fn()};
+    testGraph.utils.removeUrlFragment = jest.fn();
+    window.history.replaceState(null, "", "#id=id&nodeId=node-1");
+    const loading = testGraph.gui.loadNodePopup({
+      id: "node-1",
+      location: {lat: 10, lng: 20},
+    });
+    testGraph.data = {nodes: [], links: []};
+    resolveContent("<div>Loaded</div>");
+    await loading;
+    expect(window.L.popup).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(testGraph.leaflet.currentPopupRequest).toBeNull();
+    expect(testGraph.utils.removeUrlFragment).toHaveBeenCalledWith(
+      "id",
+      "nodeId",
+      false,
+    );
+  });
+
   test("loadNodePopup calls onOpen callback if provided", async () => {
     const onOpenCallback = jest.fn();
     testGraph.setConfig({
@@ -1169,6 +1248,18 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
     // `this` (project-wide callback convention) and no positional args.
     expect(onOpenCallback).toHaveBeenCalledWith();
     expect(onOpenCallback.mock.instances[0]).toBe(testGraph);
+  });
+
+  test("loadNodePopup opens no popup for a node which is not in the data", async () => {
+    const onOpen = jest.fn();
+    testGraph.config.mapOptions.nodePopup.onOpen = onOpen;
+    testGraph.echarts = {setOption: jest.fn()};
+    testGraph.leaflet = {currentPopup: null, once: jest.fn(), off: jest.fn()};
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await testGraph.gui.loadNodePopup({id: "other", location: {lat: 10, lng: 20}});
+    expect(window.L.popup).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(testGraph.leaflet.currentPopup).toBeNull();
   });
 
   test("loadNodePopup closes the popup and clears URL when onOpen throws", async () => {
@@ -1236,6 +1327,7 @@ describe("Test GUI loadNodePopup with async and tooltip handling", () => {
     const popups = [];
     const makePopup = () => {
       const popup = {
+        options: {},
         setLatLng: jest.fn(() => popup),
         setContent: jest.fn(() => popup),
         openOn: jest.fn(() => popup),
