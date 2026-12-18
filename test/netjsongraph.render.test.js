@@ -2529,6 +2529,7 @@ describe("mapRender hides clustered polygons", () => {
     // The fetched node joins the polygon in a cluster, without a zoom
     await capturedEvents.moveend();
     expect(self.bboxData.nodes).toEqual([fetched]);
+    expect(self.clusters).toHaveLength(1);
     expect(self.clusters[0].childNodes).toContain(area);
     expect(shown.has(layers[0])).toBe(false);
 

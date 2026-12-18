@@ -1679,7 +1679,8 @@ describe("updateClusteredPopup", () => {
       options: {},
       getElement: () => element,
       remove: jest.fn(),
-      update: jest.fn(),
+      _updateLayout: jest.fn(),
+      _updatePosition: jest.fn(),
     };
     const self = {
       leaflet: {currentPopup: popup},
@@ -1717,15 +1718,45 @@ describe("updateClusteredPopup", () => {
     expect(popup.remove).toHaveBeenCalled();
   });
 
-  test("lays out a hidden popup again when it is shown, without panning", () => {
+  test("lays out a hidden popup again when it is shown", () => {
     const {util, popup, self} = setUp();
-    popup.update.mockImplementation(() => {
-      expect(popup.options.autoPan).toBe(false);
-    });
     util.updateClusteredPopup(self, clusters);
-    expect(popup.update).not.toHaveBeenCalled();
+    // eslint-disable-next-line no-underscore-dangle
+    expect(popup._updateLayout).not.toHaveBeenCalled();
     util.updateClusteredPopup(self, []);
-    expect(popup.update).toHaveBeenCalledTimes(1);
+    // eslint-disable-next-line no-underscore-dangle
+    expect(popup._updateLayout).toHaveBeenCalledTimes(1);
+    // eslint-disable-next-line no-underscore-dangle
+    expect(popup._updatePosition).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps the content of a popup and its handlers when it is shown again", () => {
+    const util = new NetJSONGraphUtil();
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const map = L.map(el).setView([0, 0], 5);
+    const popup = L.popup()
+      .setLatLng([0, 0])
+      .setContent('<input class="search">')
+      .openOn(map);
+    popup.nodeId = "1";
+    const search = popup.getElement().querySelector(".search");
+    const onSearch = jest.fn();
+    // As an app binds handlers in nodePopup.onOpen
+    search.addEventListener("input", onSearch);
+    const self = {
+      leaflet: Object.assign(map, {currentPopup: popup}),
+      data: {nodes: [{id: 1, location: {lat: 0, lng: 0}}]},
+      utils: {setTooltipVisibility: jest.fn(), updateLabelVisibility: jest.fn()},
+    };
+    util.updateClusteredPopup(self, clusters);
+    util.updateClusteredPopup(self, []);
+    expect(popup.getElement().style.display).toBe("");
+    expect(popup.getElement().querySelector(".search")).toBe(search);
+    search.dispatchEvent(new Event("input"));
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    map.remove();
+    el.remove();
   });
 
   test("moves the popup to its point when makeCluster has moved the point", () => {

@@ -1837,7 +1837,10 @@ class NetJSONGraphUtil {
       }
       // Content set while hidden was measured at size 0
       if (wasHidden) {
-        popup.update();
+        // eslint-disable-next-line no-underscore-dangle
+        popup._updateLayout();
+        // eslint-disable-next-line no-underscore-dangle
+        popup._updatePosition();
       }
     }
     // A hidden popup must not move the map to fit itself
