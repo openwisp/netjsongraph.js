@@ -488,6 +488,15 @@ describe("NetJSON multi-interface edge cases", () => {
 
     expect(result.links).toEqual([{source: "router-1", target: "router-2"}]);
   });
+
+  test("preserves direct node IDs before resolving local_addresses aliases", () => {
+    const result = dealJSONData({
+      nodes: [{id: "A", local_addresses: ["B"]}, {id: "B"}, {id: "C"}],
+      links: [{source: "B", target: "C"}],
+    });
+
+    expect(result.links).toEqual([{source: "B", target: "C"}]);
+  });
 });
 
 describe("Overall operation with netjson", () => {

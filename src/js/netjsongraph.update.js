@@ -53,8 +53,7 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
 
       if (
         !window.history.state ||
-        (window.history.state &&
-          window.history.state.searchValue !== searchValue)
+        (window.history.state && window.history.state.searchValue !== searchValue)
       ) {
         window.history.pushState({searchValue}, "");
         return self.utils.JSONDataUpdate.call(
@@ -169,7 +168,27 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
     const worker = new Worker(workerFile);
     const self = this;
 
-    worker.postMessage(JSONData);
+    let workerPayload = JSONData;
+    if (
+      !override &&
+      this.data &&
+      Array.isArray(this.data.nodes) &&
+      JSONData &&
+      Array.isArray(JSONData.nodes)
+    ) {
+      const incomingIds = new Set(JSONData.nodes.map((node) => node && node.id));
+      const retainedStubs = this.data.nodes
+        .filter((node) => node && node.id != null && !incomingIds.has(node.id))
+        .map((node) => ({id: node.id}));
+      if (retainedStubs.length) {
+        workerPayload = {
+          ...JSONData,
+          nodes: retainedStubs.concat(JSONData.nodes),
+        };
+      }
+    }
+
+    worker.postMessage(workerPayload);
 
     worker.addEventListener("error", (e) => {
       console.error(e);
@@ -180,6 +199,9 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
       // Validate Worker response has required structure
       if (!e.data || typeof e.data !== "object") {
         // Primitive response (e.g., "done", true, etc.): preserve callback behavior
+        if (override) {
+          self.nodeLinkIndex = {};
+        }
         if (callback) {
           callback();
         } else if (self.utils.isNetJSON(self.data)) {
@@ -238,13 +260,18 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
 
       const nodeSet = new Set();
       const existingNodeInterfaces = new Map();
+      const normalizeInterfaceKey = (value) =>
+        value === undefined || value === null ? "" : String(value);
 
       // Include existing nodes and their interface addresses in append mode.
       if (!override && self.data && self.data.nodes) {
         self.data.nodes.forEach((node) => {
           nodeSet.add(node.id);
           (node.local_addresses || []).forEach((address) => {
-            existingNodeInterfaces.set(address, node.id);
+            const key = normalizeInterfaceKey(address);
+            if (key !== "" && !existingNodeInterfaces.has(key)) {
+              existingNodeInterfaces.set(key, node.id);
+            }
           });
         });
       }
@@ -266,29 +293,26 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
 
       if (!override && self.data && Array.isArray(self.data.links)) {
         self.data.links.forEach((link) => {
-          seenLinkKeys.add(`${link.source}~${link.target}`);
+          seenLinkKeys.add(JSON.stringify([link.source, link.target]));
         });
       }
 
       processedData.links.forEach((link) => {
-        if (
-          !nodeSet.has(link.source) &&
-          existingNodeInterfaces.has(link.source)
-        ) {
-          link.source = existingNodeInterfaces.get(link.source);
+        const sourceKey = normalizeInterfaceKey(link.source);
+        if (!nodeSet.has(link.source) && existingNodeInterfaces.has(sourceKey)) {
+          link.source = existingNodeInterfaces.get(sourceKey);
         }
-        if (
-          !nodeSet.has(link.target) &&
-          existingNodeInterfaces.has(link.target)
-        ) {
-          link.target = existingNodeInterfaces.get(link.target);
+        const targetKey = normalizeInterfaceKey(link.target);
+        if (!nodeSet.has(link.target) && existingNodeInterfaces.has(targetKey)) {
+          link.target = existingNodeInterfaces.get(targetKey);
         }
 
         if (nodeSet.has(link.source) && nodeSet.has(link.target)) {
           if (link.source !== link.target) {
+            const linkKey = JSON.stringify([link.source, link.target]);
             const key = `${link.source}~${link.target}`;
-            if (!seenLinkKeys.has(key)) {
-              seenLinkKeys.add(key);
+            if (!seenLinkKeys.has(linkKey)) {
+              seenLinkKeys.add(linkKey);
               self.nodeLinkIndex[key] = link;
               validLinks.push(link);
             }

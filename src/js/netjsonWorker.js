@@ -102,13 +102,21 @@ const operations = {
         link.target !== undefined &&
         link.target !== null
       ) {
+        const hasDirectSource =
+          JSONData.flatNodes &&
+          Object.prototype.hasOwnProperty.call(JSONData.flatNodes, link.source);
         if (
+          !hasDirectSource &&
           Object.prototype.hasOwnProperty.call(JSONData.nodeInterfaces, link.source) &&
           JSONData.nodeInterfaces[link.source]
         ) {
           link.source = JSONData.nodeInterfaces[link.source].id;
         }
+        const hasDirectTarget =
+          JSONData.flatNodes &&
+          Object.prototype.hasOwnProperty.call(JSONData.flatNodes, link.target);
         if (
+          !hasDirectTarget &&
           Object.prototype.hasOwnProperty.call(JSONData.nodeInterfaces, link.target) &&
           JSONData.nodeInterfaces[link.target]
         ) {
