@@ -810,12 +810,14 @@ class NetJSONGraphRender {
         const data = await self.utils.getBBoxData.call(self, self.JSONParam, bounds);
         self.config.prepareData.call(self, data);
         const dataNodeSet = new Set(self.data.nodes.map((n) => n.id));
+        const getLinkPairKey = (source, target) =>
+          JSON.stringify([String(source), String(target)].sort());
         const seenLinkPairs = new Set(
-          self.data.links.map((l) => `${l.source}~${l.target}`),
+          self.data.links.map((l) => getLinkPairKey(l.source, l.target)),
         );
         const nodes = data.nodes.filter((node) => !dataNodeSet.has(node.id));
         const links = data.links.filter((link) => {
-          const pairKey = `${link.source}~${link.target}`;
+          const pairKey = getLinkPairKey(link.source, link.target);
           if (seenLinkPairs.has(pairKey)) {
             return false;
           }
