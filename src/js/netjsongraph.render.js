@@ -810,12 +810,18 @@ class NetJSONGraphRender {
         const data = await self.utils.getBBoxData.call(self, self.JSONParam, bounds);
         self.config.prepareData.call(self, data);
         const dataNodeSet = new Set(self.data.nodes.map((n) => n.id));
-        const sourceLinkSet = new Set(self.data.links.map((l) => l.source));
-        const targetLinkSet = new Set(self.data.links.map((l) => l.target));
-        const nodes = data.nodes.filter((node) => !dataNodeSet.has(node.id));
-        const links = data.links.filter(
-          (link) => !sourceLinkSet.has(link.source) && !targetLinkSet.has(link.target),
+        const seenLinkPairs = new Set(
+          self.data.links.map((l) => `${l.source}~${l.target}`),
         );
+        const nodes = data.nodes.filter((node) => !dataNodeSet.has(node.id));
+        const links = data.links.filter((link) => {
+          const pairKey = `${link.source}~${link.target}`;
+          if (seenLinkPairs.has(pairKey)) {
+            return false;
+          }
+          seenLinkPairs.add(pairKey);
+          return true;
+        });
         const boundsDataSet = new Set(data.nodes.map((n) => n.id));
         const nonCommonNodes = self.bboxData.nodes.filter(
           (node) => !boundsDataSet.has(node.id),
@@ -835,10 +841,19 @@ class NetJSONGraphRender {
         // valid non-evicted cached endpoints and overlaying latest nodes.
         const removableNodeIds = new Set(nonCommonNodes.map((n) => String(n.id)));
         const prevFlatNodes = JSONData.flatNodes || {};
+        const hasValidLocation = (node) =>
+          Boolean(
+            node &&
+            node.properties &&
+            node.properties.location &&
+            node.properties.location.lat != null &&
+            node.properties.location.lng != null,
+          );
         const nextFlatNodes = {};
         Object.keys(prevFlatNodes).forEach((nodeId) => {
-          if (!removableNodeIds.has(nodeId) && prevFlatNodes[nodeId]) {
-            nextFlatNodes[nodeId] = prevFlatNodes[nodeId];
+          const cachedNode = prevFlatNodes[nodeId];
+          if (!removableNodeIds.has(nodeId) && hasValidLocation(cachedNode)) {
+            nextFlatNodes[nodeId] = cachedNode;
           }
         });
         JSONData.nodes.forEach((node) => {
@@ -1060,8 +1075,22 @@ class NetJSONGraphRender {
           node.linkCount = linkCounts.get(node.id) || 0;
         });
 
+        const hasValidLocation = (node) =>
+          Boolean(
+            node &&
+            node.properties &&
+            node.properties.location &&
+            node.properties.location.lat != null &&
+            node.properties.location.lng != null,
+          );
         const prevDataFlatNodes = self.data.flatNodes || {};
-        const nextDataFlatNodes = {...prevDataFlatNodes};
+        const nextDataFlatNodes = {};
+        Object.keys(prevDataFlatNodes).forEach((nodeId) => {
+          const cachedNode = prevDataFlatNodes[nodeId];
+          if (hasValidLocation(cachedNode)) {
+            nextDataFlatNodes[nodeId] = cachedNode;
+          }
+        });
         if (self.data.nodes) {
           self.data.nodes.forEach((node) => {
             if (

@@ -169,6 +169,7 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
     const self = this;
 
     let workerPayload = JSONData;
+    const retainedStubIds = new Set();
     if (
       !override &&
       this.data &&
@@ -179,7 +180,10 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
       const incomingIds = new Set(JSONData.nodes.map((node) => node && node.id));
       const retainedStubs = this.data.nodes
         .filter((node) => node && node.id != null && !incomingIds.has(node.id))
-        .map((node) => ({id: node.id}));
+        .map((node) => {
+          retainedStubIds.add(node.id);
+          return {id: node.id};
+        });
       if (retainedStubs.length) {
         workerPayload = {
           ...JSONData,
@@ -198,10 +202,7 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
     worker.addEventListener("message", (e) => {
       // Validate Worker response has required structure
       if (!e.data || typeof e.data !== "object") {
-        // Primitive response (e.g., "done", true, etc.): preserve callback behavior
-        if (override) {
-          self.nodeLinkIndex = {};
-        }
+        // Primitive response (e.g., "done", true, etc.): preserve callback & index
         if (callback) {
           callback();
         } else if (self.utils.isNetJSON(self.data)) {
@@ -248,8 +249,32 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
         return;
       }
 
-      // Worker returned valid NetJSON response
-      const processedData = e.data;
+      // Worker returned valid NetJSON response; remove retained stubs before applying
+      const filteredNodes =
+        !override && retainedStubIds.size
+          ? e.data.nodes.filter((node) => !retainedStubIds.has(node.id))
+          : e.data.nodes;
+      const filteredFlatNodes =
+        !override &&
+        retainedStubIds.size &&
+        e.data.flatNodes &&
+        typeof e.data.flatNodes === "object"
+          ? Object.fromEntries(
+              Object.entries(e.data.flatNodes).filter(
+                ([key]) => !retainedStubIds.has(key),
+              ),
+            )
+          : e.data.flatNodes;
+      const processedData =
+        !override && retainedStubIds.size
+          ? {
+              ...e.data,
+              nodes: filteredNodes,
+              ...(filteredFlatNodes !== undefined
+                ? {flatNodes: filteredFlatNodes}
+                : {}),
+            }
+          : e.data;
 
       // Clear index in replacement mode; initialize if needed in append mode
       if (override) {
