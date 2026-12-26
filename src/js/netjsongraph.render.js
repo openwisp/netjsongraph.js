@@ -47,8 +47,7 @@ class NetJSONGraphRender {
     }
     const hex = color.match(/^#([\da-f]{3}|[\da-f]{6})$/i);
     if (hex) {
-      const value =
-        hex[1].length === 3 ? hex[1].replace(/(.)/g, "$1$1") : hex[1];
+      const value = hex[1].length === 3 ? hex[1].replace(/(.)/g, "$1$1") : hex[1];
       const [red, green, blue] = value
         .match(/[\da-f]{2}/gi)
         .map((part) => parseInt(part, 16));
@@ -75,9 +74,7 @@ class NetJSONGraphRender {
       defaultStyle.borderColor ||
       this.getColorWithOpacity(
         nodeStyleConfig && nodeStyleConfig.color,
-        nodeBorderOpacity === undefined
-          ? defaultBorderOpacity
-          : nodeBorderOpacity,
+        nodeBorderOpacity === undefined ? defaultBorderOpacity : nodeBorderOpacity,
       );
     return {
       nodeStyle: {
@@ -85,9 +82,7 @@ class NetJSONGraphRender {
         ...(borderColor ? {borderColor} : {}),
         ...nodeStyle,
       },
-      ...(nodeEmphasisConfig.nodeSize
-        ? {nodeSize: nodeEmphasisConfig.nodeSize}
-        : {}),
+      ...(nodeEmphasisConfig.nodeSize ? {nodeSize: nodeEmphasisConfig.nodeSize} : {}),
     };
   }
 
@@ -233,8 +228,7 @@ class NetJSONGraphRender {
         if (isPolygon(node)) {
           self.config.onClickElement.call(self, "Feature", {
             // eslint-disable-next-line no-underscore-dangle
-            ...self.originalGeoJSON.features[node.properties._featureIndex]
-              .properties,
+            ...self.originalGeoJSON.features[node.properties._featureIndex].properties,
           });
           return;
         }
@@ -276,17 +270,12 @@ class NetJSONGraphRender {
       );
       nodeResult.itemStyle = nodeStyleConfig;
       nodeResult.symbolSize = nodeSizeConfig;
-      if (
-        Object.keys(emphasisConfig.nodeStyle).length ||
-        emphasisConfig.nodeSize
-      ) {
+      if (Object.keys(emphasisConfig.nodeStyle).length || emphasisConfig.nodeSize) {
         nodeResult.emphasis = {
           ...(Object.keys(emphasisConfig.nodeStyle).length
             ? {itemStyle: emphasisConfig.nodeStyle}
             : {}),
-          ...(emphasisConfig.nodeSize
-            ? {symbolSize: emphasisConfig.nodeSize}
-            : {}),
+          ...(emphasisConfig.nodeSize ? {symbolSize: emphasisConfig.nodeSize} : {}),
         };
       }
       let resolvedName = "";
@@ -448,8 +437,7 @@ class NetJSONGraphRender {
             name: nodeName,
             value: [location.lng, location.lat],
             ...(isPolygon(node) ? {symbolSize: 0} : {}),
-            ...(Object.keys(emphasisConfig.nodeStyle).length ||
-            emphasisConfig.nodeSize
+            ...(Object.keys(emphasisConfig.nodeStyle).length || emphasisConfig.nodeSize
               ? {
                   emphasis: {
                     ...(Object.keys(emphasisConfig.nodeStyle).length
@@ -563,8 +551,7 @@ class NetJSONGraphRender {
               : nodeSizeConfig;
           }
           return (
-            (configs.mapOptions.nodeConfig &&
-              configs.mapOptions.nodeConfig.nodeSize) ||
+            (configs.mapOptions.nodeConfig && configs.mapOptions.nodeConfig.nodeSize) ||
             17
           );
         },
@@ -654,10 +641,7 @@ class NetJSONGraphRender {
    */
   graphRender(JSONData, self) {
     self.el.classList.remove("njg-map");
-    self.utils.echartsSetOption(
-      self.utils.generateGraphOption(JSONData, self),
-      self,
-    );
+    self.utils.echartsSetOption(self.utils.generateGraphOption(JSONData, self), self);
     window.onresize = () => {
       self.echarts.resize();
     };
@@ -794,9 +778,7 @@ class NetJSONGraphRender {
       const bounds = self.leaflet.getBounds();
       const removeBBoxData = () => {
         const removeNodes = new Set(self.bboxData.nodes);
-        const removeNodeIds = new Set(
-          self.bboxData.nodes.map((node) => node.id),
-        );
+        const removeNodeIds = new Set(self.bboxData.nodes.map((node) => node.id));
         const removeLinks = new Set(self.bboxData.links);
 
         JSONData = {
@@ -812,6 +794,9 @@ class NetJSONGraphRender {
         }
 
         self.data = JSONData;
+        if (typeof self.utils.synchronizeNodeLinkIndex === "function") {
+          self.utils.synchronizeNodeLinkIndex(self);
+        }
         if (typeof self.utils.clearHighlight === "function") {
           self.utils.clearHighlight.call(self);
         }
@@ -825,11 +810,7 @@ class NetJSONGraphRender {
         self.leaflet.getZoom() >= self.config.loadMoreAtZoomLevel &&
         self.hasMoreData
       ) {
-        const data = await self.utils.getBBoxData.call(
-          self,
-          self.JSONParam,
-          bounds,
-        );
+        const data = await self.utils.getBBoxData.call(self, self.JSONParam, bounds);
         self.config.prepareData.call(self, data);
         const dataNodeSet = new Set(self.data.nodes.map((n) => n.id));
         const getLinkPairKey = (source, target) =>
@@ -852,9 +833,7 @@ class NetJSONGraphRender {
         );
         const removableNodes = new Set(nonCommonNodes.map((n) => n.id));
 
-        JSONData.nodes = JSONData.nodes.filter(
-          (node) => !removableNodes.has(node.id),
-        );
+        JSONData.nodes = JSONData.nodes.filter((node) => !removableNodes.has(node.id));
         self.bboxData.nodes = self.bboxData.nodes.concat(nodes);
         self.bboxData.links = self.bboxData.links.concat(links);
         JSONData = {
@@ -865,9 +844,7 @@ class NetJSONGraphRender {
 
         // Rebuild flatNodes after bounding-box loading while preserving
         // valid non-evicted cached endpoints and overlaying latest nodes.
-        const removableNodeIds = new Set(
-          nonCommonNodes.map((n) => String(n.id)),
-        );
+        const removableNodeIds = new Set(nonCommonNodes.map((n) => String(n.id)));
         const prevFlatNodes = JSONData.flatNodes || {};
         const hasValidLocation = (node) =>
           Boolean(
@@ -901,6 +878,9 @@ class NetJSONGraphRender {
         self.echarts.setOption(self.utils.generateMapOption(JSONData, self));
         updatePolygonOverlays(self);
         self.data = JSONData;
+        if (typeof self.utils.synchronizeNodeLinkIndex === "function") {
+          self.utils.synchronizeNodeLinkIndex(self);
+        }
       } else if (
         self.hasMoreData &&
         (self.bboxData.nodes.length > 0 || self.bboxData.links.length > 0)
@@ -912,8 +892,7 @@ class NetJSONGraphRender {
       self.config.clustering &&
       self.config.clusteringThreshold < JSONData.nodes.length
     ) {
-      let {clusters, nonClusterNodes, nonClusterLinks} =
-        self.utils.makeCluster(self);
+      let {clusters, nonClusterNodes, nonClusterLinks} = self.utils.makeCluster(self);
       if (JSONData.flatNodes) {
         JSONData.nodes.forEach((node) => {
           if (node.properties && JSONData.flatNodes[node.id]) {
@@ -950,10 +929,7 @@ class NetJSONGraphRender {
           params.data.cluster
         ) {
           const currentZoom = self.leaflet.getZoom();
-          const targetZoom = Math.min(
-            currentZoom + 2,
-            self.leaflet.getMaxZoom(),
-          );
+          const targetZoom = Math.min(currentZoom + 2, self.leaflet.getMaxZoom());
 
           self.leaflet.setView(
             [params.data.value[1], params.data.value[0]],
@@ -1077,15 +1053,8 @@ class NetJSONGraphRender {
       });
       const renderData = {...JSONData, flatNodes: renderFlatNodes};
       const opts = self.utils.generateMapOption(renderData, self);
-      if (
-        polygonIndices &&
-        (polygonIndices.size || self.polygonDataIndices.size)
-      ) {
-        const offset = self.echarts
-          .getModel()
-          .getSeriesByIndex(0)
-          .getData()
-          .count();
+      if (polygonIndices && (polygonIndices.size || self.polygonDataIndices.size)) {
+        const offset = self.echarts.getModel().getSeriesByIndex(0).getData().count();
         self.polygonDataIndices.forEach((index, id) => {
           polygonIndices.set(id, offset + index);
         });
@@ -1102,9 +1071,7 @@ class NetJSONGraphRender {
       // This ensures link endpoint resolution works for both old and new nodes.
       if (self.data) {
         // Recalculate link counts from all merged nodes regardless of location.
-        const nodesById = new Map(
-          self.data.nodes.map((node) => [node.id, node]),
-        );
+        const nodesById = new Map(self.data.nodes.map((node) => [node.id, node]));
         const linkCounts = new Map();
         self.data.links.forEach((link) => {
           const sourceNode = nodesById.get(link.source);
@@ -1112,14 +1079,8 @@ class NetJSONGraphRender {
           if (!sourceNode || !targetNode || sourceNode.id === targetNode.id) {
             return;
           }
-          linkCounts.set(
-            sourceNode.id,
-            (linkCounts.get(sourceNode.id) || 0) + 1,
-          );
-          linkCounts.set(
-            targetNode.id,
-            (linkCounts.get(targetNode.id) || 0) + 1,
-          );
+          linkCounts.set(sourceNode.id, (linkCounts.get(sourceNode.id) || 0) + 1);
+          linkCounts.set(targetNode.id, (linkCounts.get(targetNode.id) || 0) + 1);
         });
         nodesById.forEach((node) => {
           node.linkCount = linkCounts.get(node.id) || 0;
@@ -1222,9 +1183,7 @@ class NetJSONGraphRender {
         return true;
       }
       if (existingNodeIds.has(node.id)) {
-        console.warn(
-          `Duplicate node ID ${node.id} detected during merge and skipped.`,
-        );
+        console.warn(`Duplicate node ID ${node.id} detected during merge and skipped.`);
         return false;
       }
       existingNodeIds.add(node.id);

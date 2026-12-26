@@ -254,14 +254,15 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
         !override && retainedStubIds.size
           ? e.data.nodes.filter((node) => !retainedStubIds.has(node.id))
           : e.data.nodes;
+      const retainedStubKeys =
+        !override && retainedStubIds.size
+          ? new Set(Array.from(retainedStubIds, String))
+          : null;
       const filteredFlatNodes =
-        !override &&
-        retainedStubIds.size &&
-        e.data.flatNodes &&
-        typeof e.data.flatNodes === "object"
+        retainedStubKeys && e.data.flatNodes && typeof e.data.flatNodes === "object"
           ? Object.fromEntries(
               Object.entries(e.data.flatNodes).filter(
-                ([key]) => !retainedStubIds.has(key),
+                ([key]) => !retainedStubKeys.has(key),
               ),
             )
           : e.data.flatNodes;
@@ -306,7 +307,10 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
       // In replacement mode: add all incoming nodes
       processedData.nodes.forEach((node) => {
         nodeSet.add(node.id);
-        if (override || !self.nodeLinkIndex[node.id]) {
+        if (
+          override ||
+          !Object.prototype.hasOwnProperty.call(self.nodeLinkIndex, node.id)
+        ) {
           self.nodeLinkIndex[node.id] = node;
         }
       });
