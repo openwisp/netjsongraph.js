@@ -1071,19 +1071,23 @@ class NetJSONGraphRender {
       // This ensures link endpoint resolution works for both old and new nodes.
       if (self.data) {
         // Recalculate link counts from all merged nodes regardless of location.
-        const nodesById = new Map(self.data.nodes.map((node) => [node.id, node]));
+        const nodesById = new Map(
+          self.data.nodes.map((node) => [String(node.id), node]),
+        );
         const linkCounts = new Map();
         self.data.links.forEach((link) => {
-          const sourceNode = nodesById.get(link.source);
-          const targetNode = nodesById.get(link.target);
-          if (!sourceNode || !targetNode || sourceNode.id === targetNode.id) {
+          const sourceKey = String(link.source);
+          const targetKey = String(link.target);
+          const sourceNode = nodesById.get(sourceKey);
+          const targetNode = nodesById.get(targetKey);
+          if (!sourceNode || !targetNode || sourceKey === targetKey) {
             return;
           }
-          linkCounts.set(sourceNode.id, (linkCounts.get(sourceNode.id) || 0) + 1);
-          linkCounts.set(targetNode.id, (linkCounts.get(targetNode.id) || 0) + 1);
+          linkCounts.set(sourceKey, (linkCounts.get(sourceKey) || 0) + 1);
+          linkCounts.set(targetKey, (linkCounts.get(targetKey) || 0) + 1);
         });
-        nodesById.forEach((node) => {
-          node.linkCount = linkCounts.get(node.id) || 0;
+        nodesById.forEach((node, key) => {
+          node.linkCount = linkCounts.get(key) || 0;
         });
 
         const hasValidLocation = (node) =>
@@ -1147,6 +1151,9 @@ class NetJSONGraphRender {
         seenNodeIds.add(node.id);
         return true;
       });
+    }
+    if (typeof self.utils.synchronizeNodeLinkIndex === "function") {
+      self.utils.synchronizeNodeLinkIndex(self);
     }
 
     // `graph` render can't append data. So we have to merge the data and re-render.
