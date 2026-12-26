@@ -227,7 +227,7 @@ class NetJSONGraphUpdate extends NetJSONGraphUtil {
 
       // Reject malformed entries before modifying the existing index.
       const hasValidNodes = e.data.nodes.every(
-        (node) => node && typeof node === "object" && node.id != null,
+        (node) => node && typeof node === "object",
       );
       const hasValidLinks = e.data.links.every(
         (link) =>
