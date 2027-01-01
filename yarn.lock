@@ -3861,24 +3861,24 @@ dot-case@^3.0.4:
     no-case "^3.0.4"
     tslib "^2.0.3"
 
-dotenv-defaults@^5.0.2:
-  version "5.0.2"
-  resolved "https://registry.yarnpkg.com/dotenv-defaults/-/dotenv-defaults-5.0.2.tgz#065c410ea516011651e9c60dae0c8902ec53d609"
-  integrity sha512-y5z4NhblzwNk8XBIYVzjLcFkANK0rxbRDO6kGOfH9QrVYIGVEX52IqwSprKVsaLHM9pnNkCSxazZF/JPydDPvA==
+dotenv-defaults@^7.0.0:
+  version "7.0.0"
+  resolved "https://registry.yarnpkg.com/dotenv-defaults/-/dotenv-defaults-7.0.0.tgz#285829d97bc6c9b6fa266374939d146ba410f3dc"
+  integrity sha512-hphZCSNOY8rpqgOiVaxcgRWVST3cRRqWihNkQB3kFG3vRlRahipNQIidnRlNTmhq8/T7x1VpUMRINpSZpK88hA==
   dependencies:
-    dotenv "^14.0.0"
+    dotenv "^18.0.10"
 
-dotenv-webpack@^9.0.0:
-  version "9.0.0"
-  resolved "https://registry.yarnpkg.com/dotenv-webpack/-/dotenv-webpack-9.0.0.tgz#076f09a75788d167d1202a8176c3e5f56e08213b"
-  integrity sha512-uUtvrfEt+wXXadiZ/VvBYmLmd7KffMhsdaJLZmTTGaixFBZqD2emBwLsWKP4mdJ7bj11gxEcmH6EBFAoWwHrqA==
+dotenv-webpack@^10.0.0:
+  version "10.0.0"
+  resolved "https://registry.yarnpkg.com/dotenv-webpack/-/dotenv-webpack-10.0.0.tgz#34299dce58f1f7f28edaabb664524154d26c1b04"
+  integrity sha512-2EHgE+WRp/OOQvpnsEyr5kUyWN66RXf/r4FNTgCp4k3h94z1W/htymQHFpIlZlOZH7KvxH+7kdDiJ4NXsPAENg==
   dependencies:
-    dotenv-defaults "^5.0.2"
+    dotenv-defaults "^7.0.0"
 
-dotenv@^14.0.0:
-  version "14.3.2"
-  resolved "https://registry.yarnpkg.com/dotenv/-/dotenv-14.3.2.tgz#7c30b3a5f777c79a3429cb2db358eef6751e8369"
-  integrity sha512-vwEppIphpFdvaMCaHfCEv9IgwcxMljMw2TnAQBB4VWPvzXQLTb82jwmdOKzlEVUL3gNFT4l4TPKO+Bn+sqcrVQ==
+dotenv@^18.0.10:
+  version "18.0.10"
+  resolved "https://registry.yarnpkg.com/dotenv/-/dotenv-18.0.10.tgz#4171e67ba539a3d1513d7cbc51b8124e60714d28"
+  integrity sha512-89FAA1xchzK2mxVWdr5F/0rldwiueXs6zJM86rO66EzekR1iBdiXRthyG+m5GvkJaFH3C2LESzamTkgndmLT2A==
 
 dunder-proto@^1.0.0, dunder-proto@^1.0.1:
   version "1.0.1"
