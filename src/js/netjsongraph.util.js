@@ -1,6 +1,76 @@
 /* eslint-disable no-underscore-dangle */
 import KDBush from "kdbush";
 import {geojsonToNetjson as convertGeojson, isPolygon} from "./netjsongraph.geojson";
+import getLeaflet from "./leaflet-loader";
+
+// The zoom step Leaflet applies: zoomSnap, or whole levels without 3D support
+const getZoomSnap = (self) =>
+  getLeaflet(true)?.Browser?.any3d === false ? 1 : self.leaflet?.options?.zoomSnap;
+
+const isPoint = (node) =>
+  !(node.properties && node.properties._featureType) ||
+  node.properties._featureType === "Point";
+
+// Points and the nodes which stand for Polygon features can be clustered
+const isClusterable = (node) => isPoint(node) || isPolygon(node);
+
+/**
+ * Group the nodes which are drawn close to each other, as makeCluster does,
+ * without changing them.
+ *
+ * @param {Object} config  NetJSONGraph config
+ * @param {Array}  nodes   Nodes which can be clustered
+ * @param {Array}  points  Pixel coordinates ({x, y}) of each node
+ * @returns {{locationGroups: Map, isolated: Array}} The nodes close to each
+ *   node which is not yet in a group, by pixel location and then by
+ *   clusteringAttribute, and the nodes which are far from any other
+ */
+const groupNearbyNodes = (config, nodes, points) => {
+  const index = new KDBush(nodes.length);
+  points.forEach(({x, y}) => index.add(x, y));
+  index.finish();
+  const visited = new Set();
+  const locationGroups = new Map();
+  const isolated = [];
+  nodes.forEach((node, i) => {
+    if (visited.has(node)) {
+      return;
+    }
+    const {x, y} = points[i];
+    // Find all neighbors within clusterRadius in pixel space
+    // For a node at (x, y), find all nodes (xi, yi) such that:
+    // sqrt((xi - x)^2 + (yi - y)^2) <= clusterRadius
+    // This is the Euclidean distance formula in 2D.
+    const neighbors = index.within(x, y, config.clusterRadius).map((id) => nodes[id]);
+    if (neighbors.length > 1) {
+      // Group by rounded pixel location (to avoid floating point issues)
+      const key = `${Math.round(x)},${Math.round(y)}`;
+      if (!locationGroups.has(key)) {
+        locationGroups.set(key, new Map());
+      }
+      const groupByAttribute = locationGroups.get(key);
+      // Further group by attribute if configured (e.g., status)
+      neighbors.forEach((n) => {
+        if (visited.has(n)) {
+          return;
+        }
+        const attr = config.clusteringAttribute
+          ? n.properties?.[config.clusteringAttribute]
+          : "default";
+        if (!groupByAttribute.has(attr)) {
+          groupByAttribute.set(attr, []);
+        }
+        groupByAttribute.get(attr).push(n);
+        visited.add(n);
+      });
+    } else {
+      // Node is isolated, not clustered
+      visited.add(node);
+      isolated.push(node);
+    }
+  });
+  return {locationGroups, isolated};
+};
 
 /**
  * @class
@@ -346,14 +416,9 @@ class NetJSONGraphUtil {
     // nodes which stand for Polygon features should be clustered.
     const {nodes: allNodes, links} = self.data;
 
-    const isPoint = (n) =>
-      !(n.properties && n.properties._featureType) ||
-      n.properties._featureType === "Point";
-    const clusterableNodes = (n) => isPoint(n) || isPolygon(n);
-
     // Candidates for clustering and nodes to always stay unclustered (e.g. LineString endpoints).
-    const nodes = allNodes.filter(clusterableNodes);
-    const nonClusterNodes = allNodes.filter((n) => !clusterableNodes(n));
+    const nodes = allNodes.filter(isClusterable);
+    const nonClusterNodes = allNodes.filter((n) => !isClusterable(n));
     const nonClusterLinks = [];
     const clusters = [];
     const nodeMap = new Map();
@@ -386,14 +451,8 @@ class NetJSONGraphUtil {
       node.x = pt.x;
       node.y = pt.y;
 
-      node.visited = false;
       node.cluster = null;
     });
-
-    // 2. Build a spatial index for fast neighbor search
-    const index = new KDBush(nodes.length);
-    nodes.forEach(({x, y}) => index.add(x, y));
-    index.finish();
 
     // Helper to get cluster symbol size (for overlap calculations)
     const symbolSizeSetting =
@@ -415,48 +474,16 @@ class NetJSONGraphUtil {
       return typeof symbolSizeSetting === "number" ? symbolSizeSetting : 30;
     };
 
-    const locationGroups = new Map();
-    nodes.forEach((node) => {
-      if (node.visited) {
-        return;
-      }
-
-      // 3. Find all neighbors within clusterRadius in pixel space
-      // For a node at (x, y), find all nodes (xi, yi) such that:
-      // sqrt((xi - x)^2 + (yi - y)^2) <= clusterRadius
-      // This is the Euclidean distance formula in 2D.
-      const neighbors = index
-        .within(node.x, node.y, self.config.clusterRadius)
-        .map((id) => nodes[id]);
-
-      if (neighbors.length > 1) {
-        // Group by rounded pixel location (to avoid floating point issues)
-        const key = `${Math.round(node.x)},${Math.round(node.y)}`;
-        if (!locationGroups.has(key)) {
-          locationGroups.set(key, new Map());
-        }
-        const groupByAttribute = locationGroups.get(key);
-
-        // 4. Further group by attribute if configured (e.g., status)
-        neighbors.forEach((n) => {
-          if (n.visited) {
-            return;
-          }
-          const attr = self.config.clusteringAttribute
-            ? n.properties[self.config.clusteringAttribute]
-            : "default";
-          if (!groupByAttribute.has(attr)) {
-            groupByAttribute.set(attr, []);
-          }
-          groupByAttribute.get(attr).push(n);
-          n.visited = true;
-        });
-      } else {
-        // Node is isolated, not clustered
-        node.visited = true;
-        nodeMap.set(node.id, null);
-        nonClusterNodes.push(node);
-      }
+    // 2-4. Group the nodes close to each other, by attribute
+    const {locationGroups, isolated} = groupNearbyNodes(
+      self.config,
+      nodes,
+      // Pixel coordinates set above
+      nodes,
+    );
+    isolated.forEach((node) => {
+      nodeMap.set(node.id, null);
+      nonClusterNodes.push(node);
     });
 
     // 5. For each pixel location, process attribute groups
@@ -547,7 +574,8 @@ class NetJSONGraphUtil {
           if (self.config.clusteringAttribute) {
             const category = self.config.nodeCategories.find(
               (cat) =>
-                cat.name === groupNodes[0].properties[self.config.clusteringAttribute],
+                cat.name ===
+                groupNodes[0].properties?.[self.config.clusteringAttribute],
             );
             if (category) {
               cluster.itemStyle = {
@@ -1482,6 +1510,11 @@ class NetJSONGraphUtil {
       console.error("nodeId not found in nodeLinkIndex lookup.");
       return;
     }
+    // Clicking the element which is already open, e.g. another part of the
+    // same MultiPolygon, must not add a duplicate history entry
+    if (fragments[id]?.get("nodeId") === String(nodeId)) {
+      return;
+    }
     if (!fragments[id]) {
       fragments[id] = new URLSearchParams();
       fragments[id].set("id", id);
@@ -1525,9 +1558,161 @@ class NetJSONGraphUtil {
     this.updateUrlFragments(fragments, state, replace);
   }
 
-  applyUrlFragmentState(self) {
+  /**
+   * Zooms in again when viewport nodes cluster the restored node.
+   *
+   * @param {Object} self  NetJSONGraph instance
+   */
+  keepRestoredNodeUnclustered(self) {
+    const view = self.restoredView;
+    if (!view || !self.leaflet) {
+      return;
+    }
+    const node = this.findNode(self, view.nodeId);
+    if (!node || !this.isClustered(self.clusters || [], node.id)) {
+      return;
+    }
+    const unclusteredZoom = this.getUnclusteredZoom(self, node, this.getNextZoom(self));
+    if (unclusteredZoom > self.leaflet.getZoom()) {
+      // The node may have moved since it was restored
+      const {lat, lng} = node._origLocation || this.getNodeLocation(node);
+      this.moveForRestoredNode(self, () =>
+        self.leaflet.setView([lat, lng], unclusteredZoom),
+      );
+    }
+  }
+
+  /**
+   * The first zoom level of the grid above the current zoom.
+   *
+   * @param {Object} self  NetJSONGraph instance
+   * @returns {number}
+   */
+  getNextZoom(self) {
+    const zoom = self.leaflet.getZoom();
+    const snap = getZoomSnap(self);
+    if (!snap) {
+      return zoom + 1;
+    }
+    // Also from an off-grid zoom, e.g. a fractional minZoom
+    return (Math.floor(zoom / snap + 1e-6) + 1) * snap;
+  }
+
+  /**
+   * Moves the map without forgetting the restored view.
+   *
+   * @param {Object}   self  NetJSONGraph instance
+   * @param {Function} move  Moves the map
+   */
+  moveForRestoredNode(self, move) {
+    self.movingForRestoredNode = true;
+    try {
+      move();
+    } finally {
+      self.movingForRestoredNode = false;
+    }
+  }
+
+  /**
+   * The lowest zoom level, from the given one, at which the node is not in a
+   * cluster. At the clustering cutoff nothing is clustered.
+   *
+   * @param {Object} self      NetJSONGraph instance
+   * @param {Object} node      Node to show
+   * @param {number} fromZoom  Lowest zoom level to return
+   * @returns {number}
+   */
+  getUnclusteredZoom(self, node, fromZoom) {
+    const {clustering, clusteringThreshold} = self.config;
+    const cutoff = this.getClusteringCutoff(self);
+    const allNodes = self.data?.nodes || [];
+    if (
+      !clustering ||
+      clusteringThreshold >= allNodes.length ||
+      !Number.isFinite(cutoff)
+    ) {
+      return fromZoom;
+    }
+    const nodes = allNodes.filter(isClusterable);
+    // setView rounds the zoom to the zoomSnap of the map, or to whole levels
+    // in browsers without 3D support
+    const zoomSnap = getZoomSnap(self);
+    const minZoom = self.leaflet.getMinZoom();
+    const limit = (zoom) =>
+      Math.max(minZoom, zoomSnap ? Math.round(zoom / zoomSnap) * zoomSnap : zoom);
+    // Below a fractional minZoom, Leaflet limits the zoom twice, e.g. 3 to 4
+    const startZoom = limit(limit(fromZoom));
+    const step = zoomSnap || 1;
+    // The tolerance keeps a cutoff on the grid despite rounding errors
+    let snappedCutoff = zoomSnap
+      ? Math.ceil(cutoff / zoomSnap - 1e-6) * zoomSnap
+      : cutoff;
+    // A cutoff just above a level of the grid is not rounded down to it
+    if (snappedCutoff < cutoff - 1e-9) {
+      snappedCutoff += zoomSnap;
+    }
+    // A custom makeCluster may group differently, nothing is clustered at the cutoff
+    if (
+      self.utils?.makeCluster &&
+      self.utils.makeCluster !== NetJSONGraphUtil.prototype.makeCluster
+    ) {
+      return Math.max(startZoom, snappedCutoff);
+    }
+    const isClusteredAt = (zoom) => {
+      // makeCluster moves the drawn location, the original one is clustered
+      const points = nodes.map((n) => {
+        const loc = n._origLocation || this.getNodeLocation(n);
+        if (!loc || loc.lat === undefined || loc.lng === undefined) {
+          return {x: NaN, y: NaN};
+        }
+        return self.leaflet.project([loc.lat, loc.lng], zoom).round();
+      });
+      const {locationGroups} = groupNearbyNodes(self.config, nodes, points);
+      return Array.from(locationGroups.values()).some((groups) =>
+        Array.from(groups.values()).some(
+          (group) =>
+            group.length > 1 && group.some((n) => String(n.id) === String(node.id)),
+        ),
+      );
+    };
+    // Nodes are grouped in order, so a node alone at the start zoom may be
+    // clustered at a higher one: it is not zoomed further
+    if (startZoom < cutoff && !isClusteredAt(startZoom)) {
+      return startZoom;
+    }
+    // Zooming in moves nodes apart, so the zoom levels above are binary searched.
+    const base = zoomSnap ? Math.floor(startZoom / zoomSnap) * zoomSnap : startZoom;
+    let low = 1;
+    let high = Math.ceil((cutoff - base) / step);
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (isClusteredAt(base + middle * step)) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    const zoom = base + low * step;
+    if (zoom < cutoff) {
+      return zoom;
+    }
+    // Rounded up, so that the zoom applied is not below the cutoff
+    return Math.max(startZoom, snappedCutoff);
+  }
+
+  /**
+   * Open the element selected in the URL.
+   *
+   * @param {Object}  self         NetJSONGraph instance
+   * @param {boolean} fromHistory  Whether the user went back or forward in
+   *   the history: the view, which the user has chosen, is then kept when the
+   *   element is shown in it.
+   */
+  applyUrlFragmentState(self, fromHistory = false) {
     // Browser navigation supersedes any point popup queued by an earlier click.
     self.popupSelection = null;
+    // Set below when the node is shown
+    self.restoredView = null;
     if (!self.config.bookmarkableActions.enabled) {
       return;
     }
@@ -1536,16 +1721,23 @@ class NetJSONGraphUtil {
     const fragmentParams = fragments[id] && fragments[id].get ? fragments[id] : null;
     const nodeId =
       fragmentParams && fragmentParams.get ? fragmentParams.get("nodeId") : undefined;
-    if (!nodeId || !self.nodeLinkIndex || self.nodeLinkIndex[nodeId] == null) {
-      // Popstate to a state without a selected node: close any open popup so
-      // the visible map state matches the URL.
+    // nodeLinkIndex may hold removed or outdated nodes
+    const isNode = Boolean(nodeId) && !nodeId.includes("~");
+    const dataNode = isNode ? self.utils.findNode(self, nodeId) : undefined;
+    if (
+      !nodeId ||
+      !self.nodeLinkIndex ||
+      self.nodeLinkIndex[nodeId] == null ||
+      (isNode && self.data?.nodes && !dataNode)
+    ) {
+      // Nothing to restore, close any open popup
       if (self.leaflet && self.leaflet.currentPopup) {
         self.leaflet.currentPopup.remove();
       }
       return;
     }
     const [source, target] = nodeId.split("~");
-    const node = self.nodeLinkIndex[nodeId];
+    const node = dataNode || self.nodeLinkIndex[nodeId];
     const nodeType =
       (self.config.graphConfig &&
         self.config.graphConfig.series &&
@@ -1553,7 +1745,7 @@ class NetJSONGraphUtil {
       (self.config.mapOptions &&
         self.config.mapOptions.nodeConfig &&
         self.config.mapOptions.nodeConfig.type);
-    const {location, cluster} = node || {};
+    const location = node?._origLocation || self.utils.getNodeLocation(node);
     // Center the map view when returning from a bookmark.
     // We only do this when:
     // - zoomOnRestore is enabled,
@@ -1567,13 +1759,31 @@ class NetJSONGraphUtil {
       location != null
     ) {
       const center = [location.lat, location.lng];
-      const zoom =
-        cluster != null
-          ? self.config.disableClusteringAtLevel
-          : self.config.bookmarkableActions.zoomLevel ||
-            self.config.showMapLabelsAtZoom;
       if (self.leaflet) {
-        self.leaflet.setView(center, zoom);
+        if (fromHistory && !self.utils.isClustered(self.clusters || [], node.id)) {
+          // The element is drawn at the current zoom, show it without zooming
+          // Remembered even without a move, its popup may auto-pan
+          self.restoredView = {nodeId: node.id};
+          if (!self.leaflet.getBounds().contains(center)) {
+            // Not animated, the popup would stop the pan
+            self.utils.moveForRestoredNode(self, () =>
+              self.leaflet.panTo(center, {animate: false}),
+            );
+          }
+        } else {
+          // Zoom in only as much as needed to show the element out of clusters
+          const fromZoom = fromHistory
+            ? self.utils.getNextZoom(self)
+            : (self.config.bookmarkableActions.zoomLevel ??
+              self.config.showMapLabelsAtZoom);
+          self.restoredView = {nodeId: node.id};
+          self.utils.moveForRestoredNode(self, () =>
+            self.leaflet.setView(
+              center,
+              self.utils.getUnclusteredZoom(self, node, fromZoom),
+            ),
+          );
+        }
       }
     }
     if (target == null && self.config.mapOptions?.nodePopup?.show) {
@@ -1594,13 +1804,118 @@ class NetJSONGraphUtil {
     }
   }
 
+  /**
+   * Hide the open popup while its node is inside one of the given clusters,
+   * and show it again once the node is drawn on its own.
+   *
+   * The popup is not closed: its node stays selected and in the URL.
+   *
+   * @param {Object} self      NetJSONGraph instance
+   * @param {Array}  clusters  Clusters currently displayed on the map
+   */
+  updateClusteredPopup(self, clusters = []) {
+    const popup = self.leaflet?.currentPopup;
+    const element = popup?.getElement?.();
+    if (!element || popup.nodeId == null) {
+      return;
+    }
+    const node = this.findNode(self, popup.nodeId);
+    if (!node) {
+      popup.remove();
+      return;
+    }
+    const hidden = this.isClustered(clusters, popup.nodeId);
+    const wasHidden = element.style.display === "none";
+    element.style.display = hidden ? "none" : "";
+    if (!hidden) {
+      // Moving the popup must not pan the map after the zoom of the user
+      popup.options.autoPan = false;
+      // makeCluster may have moved the marker since the popup was opened
+      const location = this.getNodeLocation(node);
+      if (location && !isPolygon(node)) {
+        popup.setLatLng(location);
+      }
+      // Content set while hidden was measured at size 0
+      if (wasHidden) {
+        // eslint-disable-next-line no-underscore-dangle
+        popup._updateLayout();
+        // eslint-disable-next-line no-underscore-dangle
+        popup._updatePosition();
+      }
+    }
+    // A hidden popup must not move the map to fit itself
+    popup.options.autoPan = !hidden && popup.configAutoPan;
+    // The tooltip and labels of the map are hidden only while the popup is shown
+    self.utils.setTooltipVisibility(self, hidden);
+    self.utils.updateLabelVisibility(self, hidden);
+  }
+
+  /**
+   * Whether the node is inside one of the given clusters.
+   *
+   * @param {Array}         clusters  Clusters currently displayed on the map
+   * @param {string|number} nodeId    ID of the node
+   * @returns {boolean}
+   */
+  isClustered(clusters, nodeId) {
+    return clusters.some((cluster) =>
+      cluster.childNodes.some((node) => String(node.id) === String(nodeId)),
+    );
+  }
+
+  /**
+   * The node of the data with the given id.
+   *
+   * @param {Object}        self  NetJSONGraph instance
+   * @param {string|number} id    ID of the node
+   * @returns {Object|undefined}
+   */
+  findNode(self, id) {
+    return self.data?.nodes?.find((n) => String(n.id) === String(id));
+  }
+
+  /**
+   * The location of a node, as the map draws it.
+   *
+   * @param {Object} node
+   * @returns {{lat: number, lng: number}|undefined}
+   */
+  getNodeLocation(node) {
+    return node?.properties?.location || node?.location;
+  }
+
+  /**
+   * The zoom level from which nothing is clustered: disableClusteringAtLevel,
+   * or the max zoom of the map when it is lower, so that nodes which share a
+   * location can still be told apart.
+   *
+   * @param {Object} self  NetJSONGraph instance
+   * @returns {number}
+   */
+  getClusteringCutoff(self) {
+    const snap = getZoomSnap(self);
+    const steps = snap ? self.config.disableClusteringAtLevel / snap : NaN;
+    const disableAt =
+      Math.abs(steps - Math.round(steps)) < 1e-9
+        ? Math.round(steps) * snap
+        : self.config.disableClusteringAtLevel;
+    const maxZoom = self.leaflet?.getMaxZoom?.();
+    if (!Number.isFinite(maxZoom)) {
+      return disableAt;
+    }
+    const reachable = snap
+      ? Math.min(maxZoom, Math.round(maxZoom / snap) * snap)
+      : maxZoom;
+    return Math.min(disableAt, reachable);
+  }
+
   setupHashChangeHandler(self) {
     // Avoid duplicate listeners per instance
     if (self._popstateHandler) {
       window.removeEventListener("popstate", self._popstateHandler);
     }
     self._popstateHandler = (event) => {
-      this.applyUrlFragmentState(self);
+      this.applyUrlFragmentState(self, true);
       if (event && event._fragmentchangePending) {
         return;
       }
@@ -1624,7 +1939,7 @@ class NetJSONGraphUtil {
     };
   }
 
-  moveNodeInRealTime(id, location) {
+  moveNodeInRealTime(id, newLocation) {
     if (!this.echarts || typeof this.echarts.getOption !== "function") {
       console.warn("moveNodeInRealTime: ECharts instance not ready");
       return;
@@ -1648,6 +1963,8 @@ class NetJSONGraphUtil {
     }
     const entry = series.data[dataIndex];
     const {node} = entry;
+    // A copy, clustering changes the location in place
+    const location = {lat: newLocation.lat, lng: newLocation.lng};
     node.location = location;
     if (!node.properties) {
       console.warn(`moveNodeInRealTime: Node properties not found`);
@@ -1655,6 +1972,16 @@ class NetJSONGraphUtil {
     }
     node.properties.location = location;
     entry.value = [location.lng, location.lat];
+    // After overrideData, self.data holds other node objects than nodeLinkIndex,
+    // redraws and clustering read the location from self.data
+    const dataNode = this.data?.nodes?.find((n) => n.id === id);
+    if (dataNode) {
+      dataNode.location = location;
+      if (dataNode.properties) {
+        dataNode.properties.location = location;
+      }
+      delete dataNode._origLocation;
+    }
     this.nodeLinkIndex[id].location = location;
     if (!this.nodeLinkIndex[id].properties) {
       return;

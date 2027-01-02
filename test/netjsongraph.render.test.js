@@ -1179,6 +1179,7 @@ describe("Test disableClusteringAtLevel: 0", () => {
     };
     mockLeafletInstance = {
       on: jest.fn(),
+      off: jest.fn(),
       getZoom: jest.fn(),
       getBounds: jest.fn(),
       addLayer: jest.fn(),
@@ -1216,6 +1217,9 @@ describe("Test disableClusteringAtLevel: 0", () => {
         },
       },
       utils: {
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((obj1, obj2) => ({...obj1, ...obj2})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({nodes: [], links: []})),
@@ -1292,7 +1296,7 @@ describe("Test leaflet zoomend handler and zoom control state", () => {
   }
 
   function getZoomControlButtons(type) {
-    return document.querySelector(`.leaflet-control-zoom-${type}`);
+    return mapContainer.querySelector(`.leaflet-control-zoom-${type}`);
   }
 
   beforeEach(() => {
@@ -1334,6 +1338,9 @@ describe("Test leaflet zoomend handler and zoom control state", () => {
         },
       },
       utils: {
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((obj1, obj2) => ({...obj1, ...obj2})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({nodes: [], links: []})),
@@ -1347,7 +1354,7 @@ describe("Test leaflet zoomend handler and zoom control state", () => {
       event: {
         emit: jest.fn(),
       },
-      el: document.createElement("div"),
+      el: mapContainer,
     };
 
     jest.spyOn(L, "geoJSON").mockImplementation(() => ({
@@ -1479,6 +1486,10 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
         },
       },
       utils: {
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
+        keepRestoredNodeUnclustered: jest.fn(),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({
           nodes: [
@@ -1511,6 +1522,31 @@ describe("mapRender – polygon overlay & moveend bbox logic", () => {
   afterEach(() => {
     jest.restoreAllMocks();
     Object.keys(capturedEvents).forEach((k) => delete capturedEvents[k]);
+  });
+
+  test("moves of the map forget the restored node, except its own", () => {
+    renderInstance.mapRender(mockSelf.data, mockSelf);
+    const restore = () => {
+      mockSelf.restoredView = {nodeId: "n1"};
+    };
+    restore();
+    mockSelf.movingForRestoredNode = true;
+    capturedEvents.movestart();
+    mockSelf.movingForRestoredNode = false;
+    // The auto-pan of the popup of the restored node
+    mockLeaflet.currentPopup = {nodeId: "n1"};
+    capturedEvents.autopanstart();
+    capturedEvents.movestart();
+    expect(mockSelf.restoredView).not.toBeNull();
+    // The auto-pan of the popup of another node
+    mockLeaflet.currentPopup = {nodeId: "n2"};
+    capturedEvents.autopanstart();
+    capturedEvents.movestart();
+    expect(mockSelf.restoredView).toBeNull();
+    // A move by the user or the app
+    restore();
+    capturedEvents.movestart();
+    expect(mockSelf.restoredView).toBeNull();
   });
 
   test("renders polygon layer from GeoJSON features", () => {
@@ -1913,6 +1949,9 @@ describe("map series ids and name fallbacks", () => {
         },
       },
       utils: {
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({nodes: [], links: []})),
@@ -1985,6 +2024,9 @@ describe("mapRender label and tooltip interaction (emphasis behavior)", () => {
         },
       },
       utils: {
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({nodes: [], links: []})),
@@ -2197,6 +2239,9 @@ describe("mapRender clustering label visibility", () => {
         },
       },
       utils: {
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
         isGeoJSON: jest.fn(() => true),
         geojsonToNetjson: jest.fn(() => ({
@@ -2208,6 +2253,7 @@ describe("mapRender clustering label visibility", () => {
           series: [{id: "geo-map", label: {show: true, silent: true}}],
         })),
         echartsSetOption: jest.fn((opt) => mockSelf.echarts.setOption(opt)),
+        getClusteringCutoff: NetJSONGraphUtil.prototype.getClusteringCutoff,
         makeCluster: jest.fn(() => ({
           clusters: [],
           nonClusterNodes: [{id: "n1", properties: {location: {lat: 10, lng: 20}}}],
@@ -2340,6 +2386,9 @@ const renderPolygonMap = ({
       _api: {getCoordinateSystems: jest.fn(() => [{getLeaflet: () => leaflet}])},
     },
     utils: {
+      getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+      clearHighlight: jest.fn(),
+      updateClusteredPopup: jest.fn(),
       deepMergeObj: jest.fn((a, b) => ({...a, ...b})),
       isGeoJSON: jest.fn(() => true),
       geojsonToNetjson: jest.fn(() => ({nodes, links: []})),
@@ -2348,6 +2397,7 @@ const renderPolygonMap = ({
       echartsSetOption: jest.fn(),
       setupHashChangeHandler: jest.fn(),
       updateLabelVisibility: jest.fn(),
+      getClusteringCutoff: NetJSONGraphUtil.prototype.getClusteringCutoff,
       ...utils,
     },
     event: {emit: jest.fn()},
@@ -2405,19 +2455,65 @@ describe("mapRender hides clustered polygons", () => {
     expect(shown.has(layers[0])).toBe(true);
   });
 
-  test("polygons stay visible when viewport data is removed", async () => {
-    const fetched = {id: "fetched", properties: {location: {lat: 1, lng: 1}}};
+  test("clicking a cluster zooms in and keeps the open popup without hiding the click", () => {
+    const setView = jest.fn();
     const makeCluster = jest.fn(() => ({
       clusters: [],
-      nonClusterNodes: [area],
+      nonClusterNodes: [area, point],
       nonClusterLinks: [],
     }));
+    const {self, capturedEvents} = renderPolygonMap({
+      zoom: 5,
+      nodes: [area, point],
+      config: clustering,
+      utils: {makeCluster},
+      leaflet: {setView},
+    });
+    const popup = {configCloseOnClick: true, close: jest.fn()};
+    self.leaflet.currentPopup = popup;
+    const [, clusterClick] = self.echarts.on.mock.calls.find(
+      ([event, handler]) => event === "click" && handler !== self.echartsClickHandler,
+    );
+    const stopPropagation = jest.fn();
+    const click = {type: "click", timeStamp: 1000, stopPropagation};
+    clusterClick({
+      componentSubType: "scatter",
+      data: {cluster: true, value: [1, 2]},
+      event: {event: click},
+    });
+    // Like Leaflet, preclick gets a copy of the click
+    capturedEvents.preclick({originalEvent: {...click, type: "preclick"}});
+    expect(stopPropagation).not.toHaveBeenCalled();
+    expect(popup.close).not.toHaveBeenCalled();
+    expect(setView).toHaveBeenCalledWith([2, 1], 7);
+    // A later click elsewhere on the map closes the popup
+    capturedEvents.preclick({originalEvent: {type: "preclick", timeStamp: 1100}});
+    expect(popup.close).toHaveBeenCalledTimes(1);
+  });
+
+  test("viewport data turns clustering on and off with the clustering threshold", async () => {
+    const fetched = {id: "fetched", properties: {location: {lat: 1, lng: 1}}};
+    const makeCluster = jest.fn(() => ({
+      clusters: [{cluster: true, childNodes: [area, fetched]}],
+      nonClusterNodes: [],
+      nonClusterLinks: [],
+    }));
+    const updateClusteredPopup = jest.fn();
+    // Below the clustering cutoff of 8, where the viewport is loaded
     const {self, leaflet, layers, shown, capturedEvents} = renderPolygonMap({
-      zoom: 9,
+      zoom: 7,
       nodes: [area],
-      config: {...clustering, loadMoreAtZoomLevel: 9, prepareData: jest.fn()},
+      // Only the polygon and the fetched node together exceed the threshold
+      config: {
+        ...clustering,
+        clusteringThreshold: 1,
+        loadMoreAtZoomLevel: 6,
+        prepareData: jest.fn(),
+      },
       utils: {
         makeCluster,
+        updateClusteredPopup,
+        keepRestoredNodeUnclustered: jest.fn(),
         getBBoxData: jest.fn(() => Promise.resolve({nodes: [fetched], links: []})),
       },
       leaflet: {getBounds: jest.fn(() => ({}))},
@@ -2427,25 +2523,136 @@ describe("mapRender hides clustered polygons", () => {
         data: {nodes: [area], links: []},
       },
     });
-
-    // Zoom in: the nodes of the viewport are fetched
-    capturedEvents.zoomend();
-    await capturedEvents.moveend();
-    expect(self.bboxData.nodes).toEqual([fetched]);
+    expect(makeCluster).not.toHaveBeenCalled();
     expect(shown.has(layers[0])).toBe(true);
 
-    // Zoom out: the polygon joins a cluster, then the fetched nodes are removed
-    leaflet.getZoom.mockReturnValue(7);
-    makeCluster.mockReturnValue({
-      clusters: [{cluster: true, childNodes: [area, fetched]}],
-      nonClusterNodes: [],
-      nonClusterLinks: [],
-    });
-    capturedEvents.zoomend();
+    // The fetched node joins the polygon in a cluster, without a zoom
+    await capturedEvents.moveend();
+    expect(self.bboxData.nodes).toEqual([fetched]);
+    expect(self.clusters).toHaveLength(1);
+    expect(self.clusters[0].childNodes).toContain(area);
     expect(shown.has(layers[0])).toBe(false);
+
+    // Zoom out: the fetched node is removed, the threshold is no longer exceeded
+    leaflet.getZoom.mockReturnValue(5);
     await capturedEvents.moveend();
     expect(self.bboxData.nodes).toEqual([]);
     expect(shown.has(layers[0])).toBe(true);
+    expect(self.clusters).toEqual([]);
+    expect(updateClusteredPopup).toHaveBeenLastCalledWith(self, []);
+  });
+
+  test("new data that is not clustered stays unclustered after fitting the view", () => {
+    const zoomHandlers = new Set();
+    const generateMapOption = jest.fn(() => ({series: []}));
+    const {self} = renderPolygonMap({
+      zoom: 5,
+      nodes: [area, point],
+      config: {...clustering, clusteringThreshold: 1},
+      utils: {
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
+        generateMapOption,
+        makeCluster: jest.fn(() => ({
+          clusters: [{cluster: true, childNodes: [area, point]}],
+          nonClusterNodes: [],
+          nonClusterLinks: [],
+        })),
+      },
+      leaflet: {
+        on: jest.fn(
+          (event, handler) => event === "zoomend" && zoomHandlers.add(handler),
+        ),
+        off: jest.fn((event, handler) => zoomHandlers.delete(handler)),
+        // Like Leaflet, fitting the view fires zoomend
+        fitBounds: jest.fn(() => zoomHandlers.forEach((handler) => handler())),
+      },
+    });
+    const drawnClusters = () => generateMapOption.mock.calls.at(-1)[2] || [];
+    expect(drawnClusters()).toHaveLength(1);
+    // A single node is below the clustering threshold
+    self.utils.geojsonToNetjson.mockReturnValue({nodes: [point], links: []});
+    new NetJSONGraphRender().mapRender({type: "FeatureCollection", features: []}, self);
+    expect(self.leaflet.fitBounds).toHaveBeenCalled();
+    expect(drawnClusters()).toEqual([]);
+    expect(self.clusters).toEqual([]);
+  });
+
+  test("the zoom buttons follow the zoom applied while fitting the view", () => {
+    const el = document.createElement("div");
+    el.innerHTML =
+      '<a class="leaflet-control-zoom-in"></a><a class="leaflet-control-zoom-out"></a>';
+    renderPolygonMap({
+      zoom: 18,
+      nodes: [area, point],
+      leaflet: {fitBounds: jest.fn(), off: jest.fn()},
+      self: {el},
+    });
+    expect(el.querySelector(".leaflet-control-zoom-in").classList).toContain(
+      "leaflet-disabled",
+    );
+    expect(el.querySelector(".leaflet-control-zoom-out").classList).not.toContain(
+      "leaflet-disabled",
+    );
+  });
+
+  test("a viewport response requested before a new render is discarded", async () => {
+    let resolveFetch;
+    const fetch = new Promise((resolve) => {
+      resolveFetch = resolve;
+    });
+    const fresh = {id: "fresh", properties: {location: {lat: 2, lng: 2}}};
+    const fetched = {id: "fetched", properties: {location: {lat: 1, lng: 1}}};
+    const makeCluster = jest.fn(() => ({
+      clusters: [{cluster: true, childNodes: [area, point]}],
+      nonClusterNodes: [],
+      nonClusterLinks: [],
+    }));
+    const {self, leaflet, capturedEvents} = renderPolygonMap({
+      zoom: 9,
+      nodes: [area, point],
+      config: {...clustering, loadMoreAtZoomLevel: 9, prepareData: jest.fn()},
+      utils: {makeCluster, getBBoxData: () => fetch, updateClusteredPopup: jest.fn()},
+      leaflet: {getBounds: () => ({}), off: jest.fn(), fitBounds: jest.fn()},
+      self: {hasMoreData: true, JSONParam: [], data: {nodes: [area, point], links: []}},
+    });
+    const request = capturedEvents.moveend();
+    // New data without clustering is rendered on the same map at a lower zoom
+    leaflet.getZoom.mockReturnValue(5);
+    self.utils.geojsonToNetjson.mockReturnValue({nodes: [fresh], links: []});
+    self.data = {nodes: [fresh], links: []};
+    self.config.clustering = false;
+    new NetJSONGraphRender().mapRender({type: "FeatureCollection", features: []}, self);
+    resolveFetch({nodes: [fetched], links: []});
+    await request;
+    expect(self.clusters).toEqual([]);
+    expect(self.data.nodes).toEqual([fresh]);
+  });
+
+  test("maximum zoom restores previously repelled positions", () => {
+    const nodes = [0, 18].map((lng, i) => {
+      const location = {lat: 0, lng};
+      return {id: String(i), location, properties: {location}};
+    });
+    const generateMapOption = jest.fn(() => ({series: []}));
+    const {leaflet, capturedEvents} = renderPolygonMap({
+      zoom: 5,
+      nodes,
+      config: {...clustering, clusterRadius: 10, mapOptions: {clusterConfig: {}}},
+      utils: {generateMapOption, makeCluster: NetJSONGraphUtil.prototype.makeCluster},
+      leaflet: {
+        fitBounds: jest.fn(),
+        getMaxZoom: () => 6,
+        latLngToContainerPoint: ([lat, lng]) => ({x: lng, y: lat}),
+        containerPointToLatLng: ([x, y]) => ({lng: x, lat: y}),
+      },
+      self: {data: {nodes, links: []}},
+    });
+    expect(nodes[0].location.lng).not.toBe(0);
+    leaflet.getZoom.mockReturnValue(6);
+    capturedEvents.zoomend();
+    expect(generateMapOption.mock.calls.at(-1)[0].nodes[0].location.lng).toBe(0);
   });
 
   test("polygons stay visible when the map opens at disableClusteringAtLevel", () => {
@@ -2455,6 +2662,9 @@ describe("mapRender hides clustered polygons", () => {
       nodes: [area, point],
       config: clustering,
       utils: {
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
         generateMapOption,
         makeCluster: jest.fn(() => ({
           clusters: [{cluster: true, childNodes: [area, point]}],
@@ -2477,6 +2687,37 @@ describe("mapRender hides clustered polygons", () => {
     expect(drawnClusters()).toEqual([]);
     expect(shown.has(layers[0])).toBe(true);
   });
+
+  test("nothing is clustered at the max zoom of the map when it is below disableClusteringAtLevel", () => {
+    const generateMapOption = jest.fn(() => ({series: []}));
+    const {leaflet, capturedEvents} = renderPolygonMap({
+      zoom: 6,
+      nodes: [area, point],
+      config: clustering,
+      leaflet: {getMaxZoom: jest.fn(() => 6)},
+      utils: {
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        clearHighlight: jest.fn(),
+        updateClusteredPopup: jest.fn(),
+        generateMapOption,
+        makeCluster: jest.fn(() => ({
+          clusters: [{cluster: true, childNodes: [area, point]}],
+          nonClusterNodes: [],
+          nonClusterLinks: [],
+        })),
+      },
+    });
+    const drawnClusters = () => generateMapOption.mock.calls.at(-1)[2] || [];
+    expect(drawnClusters()).toEqual([]);
+
+    leaflet.getZoom.mockReturnValue(5);
+    capturedEvents.zoomend();
+    expect(drawnClusters()).toHaveLength(1);
+
+    leaflet.getZoom.mockReturnValue(6);
+    capturedEvents.zoomend();
+    expect(drawnClusters()).toEqual([]);
+  });
 });
 
 describe("Polygon clicks are forwarded to ECharts", () => {
@@ -2497,7 +2738,7 @@ describe("Polygon clicks are forwarded to ECharts", () => {
       },
     };
     const point = {id: "point", properties: {location: {lat: 5, lng: 5}}};
-    const {self, clickHandlers} = renderPolygonMap({
+    const {self, clickHandlers, layers} = renderPolygonMap({
       zoom: 5,
       nodes: [point, node],
       features: [
@@ -2513,7 +2754,7 @@ describe("Polygon clicks are forwarded to ECharts", () => {
       utils: {clearHighlight: jest.fn()},
       self: {data: {nodes: [point, node], links: []}, echartsClickHandler: jest.fn()},
     });
-    return {self, node, clickHandlers};
+    return {self, node, clickHandlers, layers};
   };
 
   test("clicking a polygon triggers the click handler with its node", () => {

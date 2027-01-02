@@ -1,5 +1,10 @@
+import L from "leaflet";
+import getLeaflet from "../src/js/leaflet-loader";
 import NetJSONGraphUtil from "../src/js/netjsongraph.util";
 import {geojsonToNetjson} from "../src/js/netjsongraph.geojson";
+
+// Lets a test choose the Leaflet found by the library, none by default
+jest.mock("../src/js/leaflet-loader", () => jest.fn());
 
 // Mock Leaflet projection (minimal for pixel<->latlng)
 const mockLeaflet = {
@@ -389,6 +394,220 @@ describe("Test URL fragment utilities", () => {
     expect(mockOnClick).toHaveBeenCalledWith("node", node);
   });
 
+  test("addActionToUrl does not add a history entry when clicking the open node", () => {
+    window.location.hash = "id=geo&nodeId=node1";
+    const self = {
+      config: {
+        render: "graph",
+        bookmarkableActions: {enabled: true, id: "geo"},
+      },
+      utils: {...utils, graphRender: "graph", mapRender: "map"},
+      nodeLinkIndex: {node1: {id: "node1"}},
+    };
+    const pushState = jest.spyOn(window.history, "pushState");
+    utils.addActionToUrl(self, {dataType: "node", data: {id: "node1"}});
+    expect(pushState).not.toHaveBeenCalled();
+    pushState.mockRestore();
+  });
+
+  test("addActionToUrl does not add a history entry when the open node has a numeric ID", () => {
+    window.location.hash = "id=geo&nodeId=1";
+    const self = {
+      config: {
+        render: "graph",
+        bookmarkableActions: {enabled: true, id: "geo"},
+      },
+      utils: {...utils, graphRender: "graph", mapRender: "map"},
+      nodeLinkIndex: {1: {id: 1}},
+    };
+    const pushState = jest.spyOn(window.history, "pushState");
+    utils.addActionToUrl(self, {dataType: "node", data: {id: 1}});
+    expect(pushState).not.toHaveBeenCalled();
+    pushState.mockRestore();
+  });
+
+  // A clustered map whose node n1 is selected in the URL, with another node
+  // at the given longitude. Like in Leaflet, the pixel distance between them
+  // doubles at each zoom level: with a longitude of 0.01 they are clustered
+  // up to zoom 12 and drawn on their own from zoom 13.
+  const clusteredMapWithSelectedNode = (leaflet, neighborLng = 0.01) => {
+    window.location.hash = "#id=geo&nodeId=n1";
+    const node = {id: "n1", location: {lat: 0, lng: 0}};
+    const neighbor = {id: "n2", location: {lat: 0, lng: neighborLng}};
+    const self = {
+      config: {
+        render: "map",
+        clustering: true,
+        clusterRadius: 80,
+        disableClusteringAtLevel: 15,
+        bookmarkableActions: {
+          enabled: true,
+          id: "geo",
+          zoomLevel: 10,
+          zoomOnRestore: true,
+        },
+        mapOptions: {nodeConfig: {type: "scatter"}},
+      },
+      data: {nodes: [node, neighbor], links: []},
+      nodeLinkIndex: {n1: node},
+      leaflet: {
+        options: {zoomSnap: 1},
+        getMinZoom: () => 0,
+        project: ([lat, lng], zoom) => ({
+          x: lng * 2 ** zoom,
+          y: lat * 2 ** zoom,
+          round() {
+            return {x: Math.round(this.x), y: Math.round(this.y)};
+          },
+        }),
+        ...leaflet,
+      },
+      utils,
+    };
+    return {self, node};
+  };
+
+  test("applyUrlFragmentState zooms in only as much as needed to show a restored node out of clusters", () => {
+    const setView = jest.fn();
+    const {self} = clusteredMapWithSelectedNode({setView});
+    // Like on page load, which calls it with the NetJSONGraph instance as this
+    utils.applyUrlFragmentState.call(self, self);
+    expect(setView).toHaveBeenLastCalledWith([0, 0], 13);
+    // Nodes at the same location are clustered until clustering is disabled
+    utils.applyUrlFragmentState(clusteredMapWithSelectedNode({setView}, 0).self);
+    expect(setView).toHaveBeenLastCalledWith([0, 0], 15);
+    // A node far from the others is shown at zoomLevel
+    utils.applyUrlFragmentState(clusteredMapWithSelectedNode({setView}, 1).self);
+    expect(setView).toHaveBeenLastCalledWith([0, 0], 10);
+    self.config.bookmarkableActions.zoomLevel = 17;
+    utils.applyUrlFragmentState(self);
+    expect(setView).toHaveBeenLastCalledWith([0, 0], 17);
+  });
+
+  // A real Leaflet map with two nodes the given pixels apart at the given zoom
+  const realMapWithTwoNodes = ({
+    zoomSnap = 1,
+    distance = 0,
+    atZoom = 3,
+    disableClusteringAtLevel = 8,
+    maxZoom = 18,
+  }) => {
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const map = L.map(el, {minZoom: 0, maxZoom, zoomSnap}).setView([0, 0], 4);
+    const a = map.unproject([1000, 1000], atZoom);
+    const b = map.unproject([1000 + distance, 1000], atZoom);
+    const nodes = [a, b].map((loc, id) => ({
+      id,
+      location: {lat: loc.lat, lng: loc.lng},
+      properties: {},
+    }));
+    const self = {
+      leaflet: map,
+      data: {nodes, links: []},
+      config: {
+        clustering: true,
+        clusteringThreshold: 0,
+        clusterRadius: 80,
+        disableClusteringAtLevel,
+        mapOptions: {clusterConfig: {}},
+      },
+    };
+    const remove = () => {
+      map.remove();
+      el.remove();
+    };
+    return {map, a, nodes, self, remove};
+  };
+
+  test("getUnclusteredZoom predicts clusters at the zoom Leaflet applies", () => {
+    // 81 pixels apart at zoom 3.4, which Leaflet rounds to zoom 3
+    const {map, a, nodes, self, remove} = realMapWithTwoNodes({
+      distance: 81,
+      atZoom: 3.4,
+    });
+    const zoom = utils.getUnclusteredZoom(self, nodes[0], 3.4);
+    map.setView(a, zoom, {animate: false});
+    expect(utils.makeCluster(self).clusters).toHaveLength(0);
+    remove();
+  });
+
+  test("getUnclusteredZoom returns the cutoff with a custom makeCluster", () => {
+    const {nodes, self, remove} = realMapWithTwoNodes({distance: 81, atZoom: 3});
+    self.utils = {makeCluster: jest.fn()};
+    expect(utils.getUnclusteredZoom(self, nodes[0], 3)).toBe(8);
+    remove();
+  });
+
+  test("getUnclusteredZoom predicts clusters at whole zoom levels in browsers without 3D support", () => {
+    // Leaflet then rounds to whole levels whatever zoomSnap is, like in jsdom
+    getLeaflet.mockReturnValue({Browser: {any3d: false}});
+    // 85 pixels apart at zoom 4.2, which Leaflet rounds to zoom 4
+    const {map, a, nodes, self, remove} = realMapWithTwoNodes({
+      zoomSnap: 0.3,
+      distance: 85,
+      atZoom: 4.2,
+    });
+    const zoom = utils.getUnclusteredZoom(self, nodes[0], 3.4);
+    getLeaflet.mockReset();
+    map.setView(a, zoom, {animate: false});
+    expect(utils.makeCluster(self).clusters).toHaveLength(0);
+    remove();
+  });
+
+  test("getUnclusteredZoom returns a zoom Leaflet applies at or above disableClusteringAtLevel", () => {
+    // At the same location, the nodes are clustered until clustering is disabled
+    const {map, nodes, self, remove} = realMapWithTwoNodes({
+      disableClusteringAtLevel: 8.3,
+    });
+    const zoom = utils.getUnclusteredZoom(self, nodes[0], 3);
+    map.setView([0, 0], zoom, {animate: false});
+    expect(map.getZoom()).toBeGreaterThanOrEqual(8.3);
+    remove();
+  });
+
+  test("getUnclusteredZoom stops at the max zoom when it is below disableClusteringAtLevel", () => {
+    // At the same location, the nodes are clustered at every zoom of the map
+    const {nodes, self, remove} = realMapWithTwoNodes({maxZoom: 6});
+    expect(utils.getClusteringCutoff(self)).toBe(6);
+    expect(utils.getUnclusteredZoom(self, nodes[0], 3)).toBe(6);
+    // Also when clustering is never disabled
+    self.config.disableClusteringAtLevel = Infinity;
+    expect(utils.getUnclusteredZoom(self, nodes[0], 3)).toBe(6);
+    remove();
+  });
+
+  test("applyUrlFragmentState does not change the zoom on Back and Forward unless the node is clustered", () => {
+    const contains = jest.fn(() => true);
+    const {self, node} = clusteredMapWithSelectedNode({
+      setView: jest.fn(),
+      panTo: jest.fn(),
+      getBounds: () => ({contains}),
+      getZoom: () => 11,
+    });
+    // The node is in the view
+    utils.applyUrlFragmentState(self, true);
+    expect(contains).toHaveBeenCalledWith([0, 0]);
+    expect(self.leaflet.panTo).not.toHaveBeenCalled();
+    // The node is out of the view
+    contains.mockReturnValue(false);
+    utils.applyUrlFragmentState(self, true);
+    expect(self.leaflet.panTo).toHaveBeenCalledWith([0, 0], {animate: false});
+    expect(self.leaflet.setView).not.toHaveBeenCalled();
+    // The node is clustered, zooming in from 11 shows it on its own at 13
+    self.clusters = [{cluster: true, childNodes: [node]}];
+    utils.applyUrlFragmentState(self, true);
+    expect(self.leaflet.setView).toHaveBeenCalledWith([0, 0], 13);
+    const setView = jest.fn();
+    const fractional = clusteredMapWithSelectedNode(
+      {options: {zoomSnap: 0.1}, setView, getZoom: () => 4.1},
+      78 / 2 ** 4.1,
+    );
+    fractional.self.clusters = [{cluster: true, childNodes: [fractional.node]}];
+    utils.applyUrlFragmentState(fractional.self, true);
+    expect(setView.mock.calls[0][1]).toBeCloseTo(4.2);
+  });
+
   test("applyUrlFragmentState shows a polygon as when its shape is clicked", () => {
     const mockOnClick = jest.fn();
     const node = {
@@ -568,6 +787,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-1": node,
@@ -607,6 +828,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-1~node-2": {id: "node-1~node-2", location: {lat: 12, lng: 22}},
@@ -651,6 +874,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-3": node,
@@ -690,6 +915,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-4": node,
@@ -729,6 +956,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {},
       leaflet: {
@@ -772,6 +1001,8 @@ describe("Test applyUrlFragmentState with nodePopup", () => {
       },
       utils: {
         parseUrlFragments: jest.fn(() => fragments),
+        getNodeLocation: NetJSONGraphUtil.prototype.getNodeLocation,
+        findNode: NetJSONGraphUtil.prototype.findNode,
       },
       nodeLinkIndex: {
         "node-5": node,
@@ -996,7 +1227,7 @@ describe("Test setupHashChangeHandler fragmentchange event", () => {
     util.setupHashChangeHandler(self);
     const popstateEvent = {};
     self._popstateHandler(popstateEvent);
-    expect(applySpy).toHaveBeenCalledWith(self);
+    expect(applySpy).toHaveBeenCalledWith(self, true);
     // Dispatch is deferred via queueMicrotask — not yet called
     expect(dispatchSpy).not.toHaveBeenCalled();
     // Flush microtasks
@@ -1024,8 +1255,8 @@ describe("Test setupHashChangeHandler fragmentchange event", () => {
     const popstateEvent = {};
     self1._popstateHandler(popstateEvent);
     self2._popstateHandler(popstateEvent);
-    expect(util1.applyUrlFragmentState).toHaveBeenCalledWith(self1);
-    expect(util2.applyUrlFragmentState).toHaveBeenCalledWith(self2);
+    expect(util1.applyUrlFragmentState).toHaveBeenCalledWith(self1, true);
+    expect(util2.applyUrlFragmentState).toHaveBeenCalledWith(self2, true);
     // Both handlers ran — state restored, but dispatch queued as microtask
     expect(dispatchSpy).not.toHaveBeenCalled();
     // Flush microtasks
@@ -1435,5 +1666,231 @@ describe("Test highlight utilities", () => {
       type: "hideTip",
     });
     expect(mockSelf.activeHighlightedElements).toEqual([]);
+  });
+});
+
+describe("updateClusteredPopup", () => {
+  const setUp = () => {
+    const util = new NetJSONGraphUtil();
+    const element = document.createElement("div");
+    // The popup stores the node id as a string, unlike the clustered node
+    const popup = {
+      nodeId: "1",
+      options: {},
+      getElement: () => element,
+      remove: jest.fn(),
+      _updateLayout: jest.fn(),
+      _updatePosition: jest.fn(),
+    };
+    const self = {
+      leaflet: {currentPopup: popup},
+      data: {nodes: [{id: 1}]},
+      utils: {setTooltipVisibility: jest.fn(), updateLabelVisibility: jest.fn()},
+    };
+    return {util, element, popup, self};
+  };
+  const clusters = [{cluster: true, childNodes: [{id: 1}]}];
+
+  test("hides the popup of a clustered node and shows it again when unclustered", () => {
+    const {util, element, popup, self} = setUp();
+    util.updateClusteredPopup(self, clusters);
+    expect(element.style.display).toBe("none");
+    expect(self.utils.setTooltipVisibility).toHaveBeenLastCalledWith(self, true);
+    util.updateClusteredPopup(self, []);
+    expect(element.style.display).toBe("");
+    expect(self.utils.setTooltipVisibility).toHaveBeenLastCalledWith(self, false);
+    // The popup is not closed, which would remove the node from the URL
+    expect(self.leaflet.currentPopup).toBe(popup);
+    expect(popup.remove).not.toHaveBeenCalled();
+  });
+
+  test("does nothing without an open popup", () => {
+    const {util, self} = setUp();
+    self.leaflet.currentPopup = null;
+    expect(() => util.updateClusteredPopup(self, clusters)).not.toThrow();
+    expect(self.utils.setTooltipVisibility).not.toHaveBeenCalled();
+  });
+
+  test("closes the popup of a node removed from the data", () => {
+    const {util, popup, self} = setUp();
+    self.data.nodes = [];
+    util.updateClusteredPopup(self, []);
+    expect(popup.remove).toHaveBeenCalled();
+  });
+
+  test("lays out a hidden popup again when it is shown", () => {
+    const {util, popup, self} = setUp();
+    util.updateClusteredPopup(self, clusters);
+    // eslint-disable-next-line no-underscore-dangle
+    expect(popup._updateLayout).not.toHaveBeenCalled();
+    util.updateClusteredPopup(self, []);
+    // eslint-disable-next-line no-underscore-dangle
+    expect(popup._updateLayout).toHaveBeenCalledTimes(1);
+    // eslint-disable-next-line no-underscore-dangle
+    expect(popup._updatePosition).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps the content of a popup and its handlers when it is shown again", () => {
+    const util = new NetJSONGraphUtil();
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const map = L.map(el).setView([0, 0], 5);
+    const popup = L.popup()
+      .setLatLng([0, 0])
+      .setContent('<input class="search">')
+      .openOn(map);
+    popup.nodeId = "1";
+    const search = popup.getElement().querySelector(".search");
+    const onSearch = jest.fn();
+    // As an app binds handlers in nodePopup.onOpen
+    search.addEventListener("input", onSearch);
+    const self = {
+      leaflet: Object.assign(map, {currentPopup: popup}),
+      data: {nodes: [{id: 1, location: {lat: 0, lng: 0}}]},
+      utils: {setTooltipVisibility: jest.fn(), updateLabelVisibility: jest.fn()},
+    };
+    util.updateClusteredPopup(self, clusters);
+    util.updateClusteredPopup(self, []);
+    expect(popup.getElement().style.display).toBe("");
+    expect(popup.getElement().querySelector(".search")).toBe(search);
+    search.dispatchEvent(new Event("input"));
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    map.remove();
+    el.remove();
+  });
+
+  test("moves the popup to its point when makeCluster has moved the point", () => {
+    const util = new NetJSONGraphUtil();
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const map = L.map(el, {minZoom: 0, maxZoom: 18}).setView([0, 0], 7);
+    // Close enough to be pushed apart by makeCluster at zoom 6
+    const nodes = [
+      [1000, 1000],
+      [1008, 1000],
+    ].map((point, id) => {
+      const loc = map.unproject(point, 5);
+      return {id: String(id), location: {lat: loc.lat, lng: loc.lng}, properties: {}};
+    });
+    const self = {
+      leaflet: map,
+      el,
+      utils: util,
+      data: {nodes, links: []},
+      config: {clusterRadius: 10, mapOptions: {clusterConfig: {}}},
+    };
+    util.makeCluster(self);
+    const popup = L.popup({autoPan: false})
+      .setLatLng(nodes[0].location)
+      .setContent("node")
+      .openOn(map);
+    popup.nodeId = "0";
+    map.currentPopup = popup;
+    map.setZoom(5, {animate: false});
+    util.updateClusteredPopup(self, util.makeCluster(self).clusters);
+    expect(popup.getElement().style.display).toBe("none");
+    map.setZoom(6, {animate: false});
+    const {clusters: shown} = util.makeCluster(self);
+    expect(shown).toHaveLength(0);
+    util.updateClusteredPopup(self, shown);
+    expect(popup.getLatLng().lng).toBeCloseTo(nodes[0].location.lng, 8);
+    map.remove();
+    el.remove();
+  });
+});
+
+describe("makeCluster with nodes without properties", () => {
+  test("clusters a node which has a location but no properties", () => {
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const map = L.map(el, {minZoom: 0, maxZoom: 18}).setView([0, 0], 5);
+    const util = new NetJSONGraphUtil();
+    const self = {
+      leaflet: map,
+      utils: util,
+      data: {
+        nodes: [
+          {id: "a", location: {lat: 0, lng: 0}, properties: {status: "ok"}},
+          {id: "b", location: {lat: 0, lng: 0}},
+          {id: "c", location: {lat: 0, lng: 0}},
+        ],
+        links: [],
+      },
+      config: {
+        clusterRadius: 80,
+        clusteringAttribute: "status",
+        mapOptions: {clusterConfig: {}},
+        nodeCategories: [{name: "ok", nodeStyle: {color: "green"}}],
+      },
+    };
+    const {clusters} = util.makeCluster(self);
+    // Grouped by status: "ok" alone, the two without a status together
+    expect(clusters.map((c) => c.childNodes.map((n) => n.id))).toEqual([["b", "c"]]);
+    map.remove();
+    el.remove();
+  });
+});
+
+describe("keepRestoredNodeUnclustered", () => {
+  const setUp = (clustered) => {
+    const util = new NetJSONGraphUtil();
+    const node = {id: "a", location: {lat: 1, lng: 2}};
+    const self = {
+      restoredView: {nodeId: "a"},
+      clusters: clustered ? [{childNodes: [node]}] : [],
+      data: {nodes: [node]},
+      leaflet: {
+        getZoom: () => 10,
+        options: {zoomSnap: 1},
+        setView: jest.fn(() => {
+          // The movestart handler of mapRender keeps the view for this move
+          expect(self.movingForRestoredNode).toBe(true);
+        }),
+      },
+    };
+    jest.spyOn(util, "getUnclusteredZoom").mockReturnValue(14);
+    return {util, self};
+  };
+
+  test("zooms in again when viewport nodes cluster the restored node", () => {
+    const {util, self} = setUp(true);
+    util.keepRestoredNodeUnclustered(self);
+    expect(util.getUnclusteredZoom).toHaveBeenCalledWith(self, self.data.nodes[0], 11);
+    expect(self.leaflet.setView).toHaveBeenCalledWith([1, 2], 14);
+    expect(self.movingForRestoredNode).toBe(false);
+  });
+
+  test("does nothing when the node is not clustered or no node was restored", () => {
+    const {util, self} = setUp(false);
+    util.keepRestoredNodeUnclustered(self);
+    self.restoredView = null;
+    self.clusters = [{childNodes: [self.data.nodes[0]]}];
+    util.keepRestoredNodeUnclustered(self);
+    expect(self.leaflet.setView).not.toHaveBeenCalled();
+  });
+});
+
+describe("moveNodeInRealTime", () => {
+  test("does not keep the location object of the caller", () => {
+    const util = new NetJSONGraphUtil();
+    const graph = {
+      echarts: {
+        getOption: () => ({
+          series: [
+            {type: "scatter", data: [{node: {id: "a", properties: {}}, value: [0, 0]}]},
+          ],
+        }),
+        setOption: jest.fn(),
+      },
+      data: {nodes: [{id: "a", properties: {}}]},
+      nodeLinkIndex: {a: {id: "a", properties: {}}},
+    };
+    const location = {lat: 1, lng: 2};
+    util.moveNodeInRealTime.call(graph, "a", location);
+    const [node] = graph.data.nodes;
+    expect(node.properties.location).toEqual({lat: 1, lng: 2});
+    // Clustering moves the markers apart by changing their location
+    node.properties.location.lat = 5;
+    expect(location).toEqual({lat: 1, lng: 2});
   });
 });
