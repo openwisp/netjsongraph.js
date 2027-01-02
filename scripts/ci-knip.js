@@ -20,6 +20,10 @@ function parseAndReportKnipResults(result) {
   // Parse each file's issues
   if (result.issues && result.issues.length > 0) {
     result.issues.forEach((fileIssue) => {
+      if (fileIssue.files && fileIssue.files.length > 0) {
+        fileIssue.files.forEach((file) => issues.unusedFiles.add(file.name));
+        hasIssues = true;
+      }
       if (fileIssue.dependencies && fileIssue.dependencies.length > 0) {
         fileIssue.dependencies.forEach((dep) => issues.dependencies.add(dep));
         hasIssues = true;
