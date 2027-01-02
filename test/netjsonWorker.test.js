@@ -460,6 +460,45 @@ describe("Some separated operations with netjson", () => {
     }
   });
 });
+describe("NetJSON multi-interface edge cases", () => {
+  test("preserves links when endpoint IDs match inherited object properties", () => {
+    const JSONData = {
+      links: [{source: "toString", target: "node-b"}],
+      nodeInterfaces: {},
+    };
+
+    expect(changeInterfaceID(JSONData)).toEqual([
+      {source: "toString", target: "node-b"},
+    ]);
+  });
+
+  test('remaps link endpoint 0 when a node declares local_addresses with "0"', () => {
+    const result = dealJSONData({
+      nodes: [
+        {
+          id: "router-1",
+          local_addresses: ["0"],
+        },
+        {
+          id: "router-2",
+        },
+      ],
+      links: [{source: 0, target: "router-2"}],
+    });
+
+    expect(result.links).toEqual([{source: "router-1", target: "router-2"}]);
+  });
+
+  test("preserves direct node IDs before resolving local_addresses aliases", () => {
+    const result = dealJSONData({
+      nodes: [{id: "A", local_addresses: ["B"]}, {id: "B"}, {id: "C"}],
+      links: [{source: "B", target: "C"}],
+    });
+
+    expect(result.links).toEqual([{source: "B", target: "C"}]);
+  });
+});
+
 describe("Overall operation with netjson", () => {
   test("Deal with raw JSONData", () => {
     rawJSONData.forEach((value, key) => {

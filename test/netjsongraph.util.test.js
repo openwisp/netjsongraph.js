@@ -71,9 +71,21 @@ describe("makeCluster cluster separation logic", () => {
 
   test("polygon nodes are clustered together with point nodes", () => {
     const nodes = [
-      {id: "point", location: {lat: 1, lng: 1}, properties: {_featureType: "Point"}},
-      {id: "area", location: {lat: 1, lng: 1}, properties: {_featureType: "Polygon"}},
-      {id: "far", location: {lat: 5, lng: 5}, properties: {_featureType: "Polygon"}},
+      {
+        id: "point",
+        location: {lat: 1, lng: 1},
+        properties: {_featureType: "Point"},
+      },
+      {
+        id: "area",
+        location: {lat: 1, lng: 1},
+        properties: {_featureType: "Polygon"},
+      },
+      {
+        id: "far",
+        location: {lat: 5, lng: 5},
+        properties: {_featureType: "Polygon"},
+      },
       {
         id: "line",
         location: {lat: 1, lng: 1},
@@ -97,8 +109,16 @@ describe("makeCluster cluster separation logic", () => {
       properties: {_featureType: featureType},
     });
     const clustered = () => [
-      {id: "1", location: {lat: 1, lng: 1}, properties: {_featureType: "Point"}},
-      {id: "2", location: {lat: 1, lng: 1}, properties: {_featureType: "Point"}},
+      {
+        id: "1",
+        location: {lat: 1, lng: 1},
+        properties: {_featureType: "Point"},
+      },
+      {
+        id: "2",
+        location: {lat: 1, lng: 1},
+        properties: {_featureType: "Point"},
+      },
     ];
     const util = new NetJSONGraphUtil();
     const area = near("Polygon");
@@ -513,8 +533,14 @@ describe("Test move Node in Real Time", () => {
       })),
       setOption: jest.fn(),
     };
+    const flatNode = JSON.parse(JSON.stringify(node));
     const mapContext = {
       echarts,
+      data: {
+        flatNodes: {
+          [node.id]: flatNode,
+        },
+      },
       nodeLinkIndex: {
         [node.id]: node,
       },
@@ -533,6 +559,8 @@ describe("Test move Node in Real Time", () => {
     expect(updated.node.location).toEqual(newLocation);
     expect(updated.node.properties.location).toEqual(newLocation);
     expect(updated.value).toEqual([newLocation.lng, newLocation.lat]);
+    expect(flatNode.location).toEqual(newLocation);
+    expect(flatNode.properties.location).toEqual(newLocation);
   });
 });
 
